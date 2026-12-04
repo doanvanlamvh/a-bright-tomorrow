@@ -365,8 +365,16 @@ const APP = {
   school: '',
   // Dán cấu hình Firebase để chạy thật (để null = chế độ dùng thử trên trình duyệt):
   // firebase: { apiKey:"...", authDomain:"xxx.firebaseapp.com", projectId:"xxx", storageBucket:"...", messagingSenderId:"...", appId:"..." },
-  firebase: null,
-  adminEmails: [],            // email tự động là Admin (chế độ Firebase)
+  firebase: {
+    apiKey: "AIzaSyDq2DxzfurfZpDQq6d49QuQVTbJJpdJAKI",
+    authDomain: "doanvanlam-95238.firebaseapp.com",
+    projectId: "doanvanlam-95238",
+    storageBucket: "doanvanlam-95238.firebasestorage.app",
+    messagingSenderId: "359527127604",
+    appId: "1:359527127604:web:8e4e26c7c810d9aa0f8861"
+  },
+  colPrefix: 'tt_',           // các bảng Firestore của web này đều bắt đầu bằng tt_ (users → tt_users …)
+  adminEmails: [],            // email tự động là Admin (chế độ Firebase). Để trống: người đăng nhập Google ĐẦU TIÊN thành Admin
   autoApproveStudents: false  // true: học sinh đăng ký xong vào học ngay, không cần duyệt
 };
 
@@ -763,23 +771,24 @@ const PackLocal = {
 };
 const FireStore = {
   mode: 'firebase', db: null, cache: {},
+  col(c) { return (APP.colPrefix || '') + c; }, // tiền tố tên bảng → không đụng dữ liệu app khác trong cùng dự án Firebase
   async all(c) {
     if (c === 'bank') { const [fire, loc] = await Promise.all([this._all('bank'), PackLocal.all()]); const m = new Map(loc.map(q => [q.id, q])); for (const q of fire) { if (q.deleted) m.delete(q.id); else m.set(q.id, q); } return [...m.values()]; }
     if (c === 'images') { const [fire, loc] = await Promise.all([this._all('images'), LocalStore.all('images')]); const m = new Map(loc.map(x => [x.id, x])); fire.forEach(x => m.set(x.id, x)); return [...m.values()]; }
     return this._all(c);
   },
-  async _all(c) { if (this.cache[c]) return clone(this.cache[c]); const s = await this.db.collection(c).get(); const a = s.docs.map(d => ({ ...d.data(), id: d.id })); this.cache[c] = a; this.stamp[c] = Date.now(); return clone(a); },
+  async _all(c) { if (this.cache[c]) return clone(this.cache[c]); const s = await this.db.collection(this.col(c)).get(); const a = s.docs.map(d => ({ ...d.data(), id: d.id })); this.cache[c] = a; this.stamp[c] = Date.now(); return clone(a); },
   async get(c, id) {
     if (c === 'images') { const l = await LocalStore.get('images', id); if (l) return l; }
     if (c === 'bank') return (await this.all('bank')).find(x => x.id === id) || null;
-    if (this.cache[c]) { const x = this.cache[c].find(x => x.id === id); if (x) return clone(x); } const d = await this.db.collection(c).doc(id).get(); return d.exists ? { ...d.data(), id: d.id } : null; },
-  async put(c, o) { const v = clone(o); await this.db.collection(c).doc(o.id).set(v); if (this.cache[c]) { const i = this.cache[c].findIndex(x => x.id === o.id); if (i > -1) this.cache[c][i] = v; else this.cache[c].push(v); } return o; },
-  async del(c, id) { if (c === 'bank' && await PackLocal.has(id)) return this.put('bank', { id, deleted: true }); await this.db.collection(c).doc(id).delete(); if (this.cache[c]) this.cache[c] = this.cache[c].filter(x => x.id !== id); },
+    if (this.cache[c]) { const x = this.cache[c].find(x => x.id === id); if (x) return clone(x); } const d = await this.db.collection(this.col(c)).doc(id).get(); return d.exists ? { ...d.data(), id: d.id } : null; },
+  async put(c, o) { const v = clone(o); await this.db.collection(this.col(c)).doc(o.id).set(v); if (this.cache[c]) { const i = this.cache[c].findIndex(x => x.id === o.id); if (i > -1) this.cache[c][i] = v; else this.cache[c].push(v); } return o; },
+  async del(c, id) { if (c === 'bank' && await PackLocal.has(id)) return this.put('bank', { id, deleted: true }); await this.db.collection(this.col(c)).doc(id).delete(); if (this.cache[c]) this.cache[c] = this.cache[c].filter(x => x.id !== id); },
   async putMany(c, list, prog) {
-    for (let k = 0; k < list.length; k += 400) { const b = this.db.batch(); list.slice(k, k + 400).forEach(o => b.set(this.db.collection(c).doc(o.id), clone(o))); await b.commit(); prog && prog(Math.min(list.length, k + 400)); }
+    for (let k = 0; k < list.length; k += 400) { const b = this.db.batch(); list.slice(k, k + 400).forEach(o => b.set(this.db.collection(this.col(c)).doc(o.id), clone(o))); await b.commit(); prog && prog(Math.min(list.length, k + 400)); }
     if (this.cache[c]) { const idx = new Map(this.cache[c].map((x, i) => [x.id, i])); list.forEach(o => { const v = clone(o); if (idx.has(o.id)) this.cache[c][idx.get(o.id)] = v; else this.cache[c].push(v); }); }
   },
-  async delMany(c, ids) { if (c === 'bank') { const tomb = []; const real = []; for (const id of ids) (await PackLocal.has(id) ? tomb : real).push(id); if (tomb.length) await this.putMany('bank', tomb.map(id => ({ id, deleted: true }))); ids = real; } for (let k = 0; k < ids.length; k += 400) { const b = this.db.batch(); ids.slice(k, k + 400).forEach(id => b.delete(this.db.collection(c).doc(id))); await b.commit(); } if (this.cache[c]) { const set = new Set(ids); this.cache[c] = this.cache[c].filter(x => !set.has(x.id)); } },
+  async delMany(c, ids) { if (c === 'bank') { const tomb = []; const real = []; for (const id of ids) (await PackLocal.has(id) ? tomb : real).push(id); if (tomb.length) await this.putMany('bank', tomb.map(id => ({ id, deleted: true }))); ids = real; } for (let k = 0; k < ids.length; k += 400) { const b = this.db.batch(); ids.slice(k, k + 400).forEach(id => b.delete(this.db.collection(this.col(c)).doc(id))); await b.commit(); } if (this.cache[c]) { const set = new Set(ids); this.cache[c] = this.cache[c].filter(x => !set.has(x.id)); } },
   sticky: { bank: 1, images: 1, matrices: 1 }, stamp: {},
   invalidate() { const now = Date.now(); for (const k of Object.keys(this.cache)) { if (this.sticky[k] && now - (this.stamp[k] || 0) < 600000) continue; delete this.cache[k]; } }
 };
