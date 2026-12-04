@@ -214,6 +214,9 @@ textarea.inp{resize:vertical}
 .sa .inp{max-width:260px;font-weight:600}
 .lbl2{font-weight:700;font-size:13px;color:#0d7469;background:#e2f6f3;padding:5px 10px;border-radius:8px}
 .keyline{margin-top:10px;padding:8px 12px;background:var(--ok-soft);border-radius:9px;color:#0b6b37;font-size:14.5px}
+.expl:not(.open){background:none;border-left:0;padding:0}.expl:not(.open) .expb{display:none}
+.exptog{display:inline-flex;align-items:center;gap:6px;border:1px dashed #e0b56a;background:#fffaf0;color:#9a5b00;border-radius:999px;padding:5px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.exptog:hover{background:#fff1d6}.expl.open .exptog{margin-bottom:8px}
 .expl{margin-top:12px;padding:12px 16px;background:#fffaf0;border-left:4px solid var(--acc);border-radius:10px;line-height:1.85}
 .lbl{font-size:11.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#b45309;margin-bottom:4px}
 .esin{margin-top:12px;min-height:110px;line-height:1.7}
@@ -1612,10 +1615,11 @@ function cardHTML(q, n, mode, c = {}) {
     else if (mode === 'review') body = `<div class="esans"><div class="lbl">Bài làm của học sinh</div>${a ? renderMath(a) : '<i class="muted">(Bỏ trống)</i>'}</div>`;
     if (key && q.answer) body += `<div class="keyline">Đáp số: ${renderMath(q.answer)}</div>`;
   }
-  const ex = c.showExplain && q.explain ? `<div class="expl"><div class="lbl">Lời giải</div>${renderMath(q.explain)}</div>` : '';
+  const ex = c.showExplain && q.explain ? `<div class="expl${c.explainOpen ? ' open' : ''}"><button type="button" class="exptog" data-exptog>${ic('eye', 15)}<span>${c.explainOpen ? 'Ẩn lời giải' : 'Hiện lời giải'}</span></button><div class="expb"><div class="lbl">Lời giải</div>${renderMath(q.explain)}</div></div>` : '';
   return `<article class="q" id="q_${q.id}" data-n="${n}"><header><span class="qn">Câu ${n}</span><span class="tag t-${q.type}">${TYPE_SHORT[q.type]}</span>${q.level ? `<span class="tag lv lv-${q.level}" title="${{ NB: 'Nhận biết', TH: 'Thông hiểu', VD: 'Vận dụng', VDC: 'Vận dụng cao' }[q.level] || ''}">${q.level}</span>` : ''}${c.showTopic && q.topic ? `<span class="tag tp">${esc(q.topic)}</span>` : ''}${c.pts != null ? `<span class="pts">· ${fmtNum(c.pts)} điểm</span>` : ''}<span class="sp"></span>${c.badge || ''}</header><div class="qc">${renderMath(q.content)}</div>${body}${c.extra || ''}${ex}</article>`;
 }
 function groupByType(qs) { const parts = []; for (const t of TYPES) { const l = qs.filter(q => q.type === t); if (l.length) parts.push({ type: t, list: l }); } return parts; }
+document.addEventListener('click', e => { const b = e.target.closest('[data-exptog]'); if (!b) return; const x = b.closest('.expl'); const on = x.classList.toggle('open'); b.querySelector('span').textContent = on ? 'Ẩn lời giải' : 'Hiện lời giải'; });
 function bindQ(root, api) {
   root.addEventListener('click', e => {
     const o = e.target.closest('.opt'); if (o && !o.disabled && o.dataset.q) { api.set(o.dataset.q, +o.dataset.o); return; }
@@ -1836,7 +1840,7 @@ VIEWS.home = async el => {
 VIEWS.practice = async (el, p) => {
   const g = +p.grade || 0, t = p.type || '';
   if (g) await ensureGrade(g);
-  const bank = await Store.all('bank');
+  const bank = (await Store.all('bank')).filter(practiceOK);
   const crumbs = [`<a data-go="practice">Bài tập</a>`];
   if (g) crumbs.push(`<span class="muted">›</span>`, t ? `<a data-go="practice" data-p="${P({ grade: g })}">Lớp ${g}</a>` : `<span class="cur">Lớp ${g}</span>`);
   if (t) crumbs.push(`<span class="muted">›</span>`, `<span class="cur">${TYPE_LONG[t]}</span>`);
@@ -1886,9 +1890,9 @@ VIEWS.practice = async (el, p) => {
     const badge = s.checked ? '' : (pv === true ? '<span class="pill ok xs">✓ Đã làm đúng</span>' : pv === false ? '<span class="pill bad xs">Chưa đúng</span>' : '');
     let extra = '';
     if (s.checked) extra = `<div class="qbtns"><button class="btn sm" data-retry="${q.id}">${ic('refresh', 15)} Làm lại</button></div>`;
-    else if (q.type === 'es') extra = `<div class="qbtns"><button class="btn sm acc" data-check="${q.id}">${ic('eye', 15)} Xem lời giải</button></div>`;
+    else if (q.type === 'es') extra = `<div class="qbtns"><button class="btn sm acc" data-check="${q.id}">${ic('check', 15)} Em đã làm xong – đối chiếu lời giải</button></div>`;
     else if (q.type !== 'mc') extra = `<div class="qbtns"><button class="btn sm pri" data-check="${q.id}">${ic('check', 15)} Kiểm tra</button></div>`;
-    return { ans: s.ans, locked: s.checked, feedback: s.checked, showKey: s.checked, showExplain: s.checked, showTopic: true, extra, badge };
+    return { ans: s.ans, locked: s.checked, feedback: s.checked, showKey: s.checked, showExplain: true, explainOpen: s.checked && q.type === 'es', showTopic: true, extra, badge };
   };
   const PAGE = 15; let shown = 0;
   const more = () => { const part = list.slice(shown, shown + PAGE); box.querySelector('.pmore')?.remove(); box.insertAdjacentHTML('beforeend', part.map((q, i) => cardHTML(q, shown + i + 1, 'practice', ctx(q))).join('')); shown += part.length; if (shown < list.length) box.insertAdjacentHTML('beforeend', `<div class="center pmore"><button class="btn" data-more>Xem thêm ${Math.min(PAGE, list.length - shown)} câu (còn ${list.length - shown})</button></div>`); };
@@ -1959,7 +1963,7 @@ VIEWS.tests = async (el, p) => {
     $('#rg').onchange = upd; upd();
     $('#bRnd').onclick = () => {
       const gg = +$('#rg').value; const qs = [];
-      for (const t of TYPES) { const pool = shuffle(bank.filter(q => usableQ(q) && +q.grade === gg && q.type === t)); qs.push(...pool.slice(0, Math.max(0, +$('#rn_' + t).value || 0)).map(q => ({ ...clone(q), id: uid() }))); }
+      for (const t of TYPES) { const pool = shuffle(bank.filter(q => usableQ(q) && practiceOK(q) && +q.grade === gg && q.type === t)); qs.push(...pool.slice(0, Math.max(0, +$('#rn_' + t).value || 0)).map(q => ({ ...clone(q), id: uid() }))); }
       if (!qs.length) return toast('Không có câu hỏi phù hợp', 'bad');
       openExam({ id: 'adhoc_' + uid(), title: `Đề ngẫu nhiên Toán ${gg}`, grade: gg, kind: 'adhoc', questions: qs, settings: { ...clone(DEF_SET), duration: +$('#rt').value || 0, attempts: 0 } }, { adhoc: true });
     };
@@ -2402,7 +2406,7 @@ VIEWS.examEdit = async (el, p) => {
   if (!ex.src && ex.questions.length) ex.src = ex.questions.map((q, i) => qToText(q, i + 1)).join('\n');
   const S = ex.settings; const classes = await myClasses(); const bank = await Store.all('bank'); let MXLIST = await Store.all('matrices'); let MX = ex.matrix ? clone(ex.matrix) : newMatrix(ex.grade);
   const tgl = (k, l) => `<label class="tg"><input type="checkbox" data-s="${k}" ${S[k] ? 'checked' : ''}><i></i>${l}</label>`;
-  el.innerHTML = `<div class="pagebar"><button class="btn ghost" data-go="exams">${ic('left', 16)} Danh sách đề</button><span class="sp"></span><button class="btn" id="bHelp">${ic('help', 16)} Định dạng</button><button class="btn" id="bPrev">${ic('eye', 16)} Làm thử</button><button class="btn pri" id="bSave">${ic('check', 16)} Lưu đề</button></div>
+  el.innerHTML = `<div class="pagebar"><button class="btn ghost" data-go="exams">${ic('left', 16)} Danh sách đề</button><span class="sp"></span><button class="btn" id="bHelp">${ic('help', 16)} Định dạng</button><label class="tg" title="Câu hỏi của đề được lưu vào Ngân hàng câu hỏi dùng chung. Câu của đề kiểm tra sẽ ẩn với học sinh tới khi đề kết thúc."><input type="checkbox" id="eToBank" ${ex.toBank === false ? '' : 'checked'}><i></i>Lưu câu hỏi vào kho</label><button class="btn" id="bPrev">${ic('eye', 16)} Làm thử</button><button class="btn pri" id="bSave">${ic('check', 16)} Lưu đề</button></div>
   <div class="grid2">
     <section class="card"><h3><span class="stepn">1</span> Thông tin đề</h3>
       <div class="fld"><label>Tên đề</label><input id="eTitle" class="inp" value="${esc(ex.title)}" placeholder="VD: Kiểm tra giữa kì I – Toán 9"></div>
@@ -2594,7 +2598,11 @@ VIEWS.examEdit = async (el, p) => {
     const w = e2.questions.filter(q => qWarnings(q).length).length;
     if (w && !await ask(`Có <b>${w}</b> câu đang thiếu đáp án hoặc sai định dạng. Vẫn lưu?`, 'Vẫn lưu')) return;
     if (e2.kind === 'class' && e2.published && !e2.classes.length && !await ask('Đề đang phát hành nhưng chưa chọn lớp nào. Vẫn lưu?', 'Vẫn lưu')) return;
-    await Store.put('exams', e2); ex = e2; toast('Đã lưu đề', 'ok'); if (p.id !== e2.id) go('examEdit', { id: e2.id });
+    e2.toBank = $('#eToBank').checked;
+    await Store.put('exams', e2); ex = e2;
+    let msg = 'Đã lưu đề';
+    if (e2.toBank) { try { const r = await saveToBank(e2.questions, { grade: e2.grade, set: 'Đề GV: ' + e2.title, examId: e2.id, idOf: q => `ex_${e2.id}_${q.id}`, hideUntil: e2.kind === 'class' ? examEndTime(e2) : 0 }); if (r.added) msg += ` · ${r.added} câu đã vào kho${e2.kind === 'class' ? ' (ẩn với học sinh tới khi đề kết thúc)' : ''}`; } catch (err) { msg += ' · chưa lưu được vào kho: ' + err.message; } }
+    toast(msg, 'ok'); if (p.id !== e2.id) go('examEdit', { id: e2.id });
   });
 };
 
@@ -2865,9 +2873,9 @@ VIEWS.bank = async (el, p) => {
   list.sort((a, b) => a.grade - b.grade || TYPES.indexOf(a.type) - TYPES.indexOf(b.type));
   const topics = [...new Set(all.filter(q => (!g || +q.grade === +g) && (!ch || q.chapter === ch)).map(q => q.topic).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
   const sets = [...new Set(all.map(q => q.set).filter(Boolean))];
-  el.innerHTML = `<div class="pagebar"><button class="btn pri" id="bImp">${ic('upload', 16)} Nhập câu hỏi</button><label class="btn acc">${ic('layers', 16)} Nhập gói ngân hàng (.json)<input type="file" id="bPkg" class="hide" accept=".json"></label><button class="btn" id="bExpPkg" title="Xuất các câu đang lọc (kèm hình) thành gói .json để chia sẻ / chuyển sang máy khác">${ic('download', 16)} Xuất gói</button><button class="btn" id="bExp">${ic('download', 16)} Xuất .txt</button>${!all.length ? `<button class="btn acc" id="bSeed">${ic('sparkles', 16)} Nạp ngân hàng mẫu (40 câu)</button>` : ''}<span class="sp"></span><span class="muted small">Tổng: ${all.length} câu · đang lọc ${list.length}</span></div>
+  el.innerHTML = `<div class="pagebar"><button class="btn pri" id="bImp">${ic('upload', 16)} Thêm vào kho (Word / PDF)</button><label class="btn acc">${ic('layers', 16)} Nhập gói ngân hàng (.json)<input type="file" id="bPkg" class="hide" accept=".json"></label><button class="btn" id="bExpPkg" title="Xuất các câu đang lọc (kèm hình) thành gói .json để chia sẻ / chuyển sang máy khác">${ic('download', 16)} Xuất gói</button><button class="btn" id="bExp">${ic('download', 16)} Xuất .txt</button>${!all.length ? `<button class="btn acc" id="bSeed">${ic('sparkles', 16)} Nạp ngân hàng mẫu (40 câu)</button>` : ''}<span class="sp"></span><span class="muted small">Tổng: ${all.length} câu · đang lọc ${list.length}</span></div>
   <div class="card" style="margin-bottom:16px"><div class="row"><div class="fld"><label>Khối</label><select class="inp" id="fG"><option value="">Tất cả</option>${[6, 7, 8, 9].map(k => `<option ${+g === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div><div class="fld"><label>Dạng</label><select class="inp" id="fT"><option value="">Tất cả</option>${TYPES.map(k => `<option value="${k}" ${t === k ? 'selected' : ''}>${TYPE_LONG[k]}</option>`).join('')}</select></div><div class="fld"><label>Chủ đề</label><select class="inp" id="fTp"><option value="">Tất cả</option>${topics.map(x => `<option ${x === tp ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>${chapters.length ? `<div class="fld" style="flex:2"><label>Chương</label><select class="inp" id="fCh"><option value="">Tất cả</option>${chapters.map(x => `<option ${x === ch ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>` : ''}<div class="fld"><label>Nguồn / tình trạng</label><select class="inp" id="fSt"><option value="">Tất cả</option>${sets.map(x => `<option value="${esc(x)}" ${x === st ? 'selected' : ''}>Bộ: ${esc(x)}</option>`).join('')}<option value="warn" ${st === 'warn' ? 'selected' : ''}>⚠ Cần kiểm tra</option><option value="noexp" ${st === 'noexp' ? 'selected' : ''}>Chưa có lời giải</option><option value="auto" ${st === 'auto' ? 'selected' : ''}>Đáp số trích tự động (nên kiểm tra)</option></select></div><div class="fld"><label>Mức độ</label><select class="inp" id="fLv"><option value="">Tất cả</option>${[['NB', 'Nhận biết'], ['TH', 'Thông hiểu'], ['VD', 'Vận dụng'], ['VDC', 'Vận dụng cao'], ['-', 'Chưa ghi mức độ']].map(([k, l]) => `<option value="${k}" ${lv === k ? 'selected' : ''}>${l} (${all.filter(q => (!g || +q.grade === +g) && (k === '-' ? !q.level : q.level === k)).length})</option>`).join('')}</select></div><div class="fld" style="flex:2"><label>Tìm kiếm</label><input class="inp" id="fS" value="${esc(p.s || '')}" placeholder="Từ khoá trong đề…"></div></div></div>
-  <div id="blist">${list.length ? list.slice(0, lim).map((q, i) => cardHTML(q, i + 1, 'view', { showKey: true, showExplain: true, showTopic: true, badge: `<span class="pill">Lớp ${q.grade}</span><button class="btn sm ghost" data-ed="${q.id}" title="Sửa">${ic('edit', 15)}</button><button class="btn sm ghost danger" data-dl="${q.id}" title="Xoá">${ic('trash', 15)}</button>` })).join('') + (list.length > lim ? `<div class="center"><button class="btn" data-go="bank" data-p="${P({ ...p, lim: lim + 30 })}">Xem thêm (${list.length - lim} câu)</button></div>` : '') : emptyBox('layers', 'Không có câu hỏi phù hợp')}</div>`;
+  <div id="blist">${list.length ? list.slice(0, lim).map((q, i) => cardHTML(q, i + 1, 'view', { showKey: true, showExplain: true, showTopic: true, badge: `${q.hideUntil > Date.now() ? `<span class="pill warn" title="Câu của đề kiểm tra – học sinh chưa thấy trong Kho bài tập">Ẩn với HS tới ${fmtDate(q.hideUntil)}</span>` : ''}<span class="pill">Lớp ${q.grade}</span><button class="btn sm ghost" data-ed="${q.id}" title="Sửa">${ic('edit', 15)}</button><button class="btn sm ghost danger" data-dl="${q.id}" title="Xoá">${ic('trash', 15)}</button>` })).join('') + (list.length > lim ? `<div class="center"><button class="btn" data-go="bank" data-p="${P({ ...p, lim: lim + 30 })}">Xem thêm (${list.length - lim} câu)</button></div>` : '') : emptyBox('layers', 'Không có câu hỏi phù hợp')}</div>`;
   const nav = () => go('bank', { g: $('#fG').value, t: $('#fT').value, ch: $('#fCh') ? $('#fCh').value : '', tp: $('#fTp').value, lv: $('#fLv').value, st: $('#fSt').value, s: $('#fS').value.trim() });
   ['#fG', '#fT', '#fCh', '#fTp', '#fLv', '#fSt'].forEach(s => { if ($(s)) $(s).onchange = nav; }); $('#fS').onkeydown = e => { if (e.key === 'Enter') nav(); };
   if ($('#bSeed')) $('#bSeed').onclick = () => busy($('#bSeed'), async () => { for (const q of seedBank()) await Store.put('bank', { ...q, createdBy: ME.id }); toast('Đã nạp ngân hàng mẫu', 'ok'); go('bank'); });
@@ -2968,9 +2976,58 @@ async function importBankPackage(file) {
     m.remove(); toast(`Đã nhập ${list.length} câu hỏi và ${imgs.length} hình`, 'ok'); go('bank', { g: pkg.grade || '' });
   });
 }
-function importModal(g0) {
+
+/* ---- Lưu câu hỏi vào kho dùng chung (từ đề GV hoặc file Word/PDF) ---- */
+// Câu lấy từ đề kiểm tra được ẨN với học sinh tới khi đề kết thúc → tránh lộ đề
+const practiceOK = q => !q.hideUntil || Date.now() > q.hideUntil || (ME && ME.role !== 'student');
+const qKey = q => noAcc(String(q.content || '') + '|' + (q.options || []).join('|') + '|' + (q.statements || []).map(x => x.text).join('|')).replace(/\s+/g, '').toLowerCase();
+function examEndTime(ex) {
+  const S = { ...DEF_SET, ...(ex.settings || {}) };
+  const e = S.end ? new Date(S.end).getTime() : NaN; const st = S.start ? new Date(S.start).getTime() : NaN;
+  if (isFinite(e)) return e + (S.duration || 0) * 60000; // người vào cuối vẫn được làm đủ giờ
+  if (isFinite(st)) return st + ((S.lateMin || 0) + (S.duration || 0)) * 60000 + 3600000;
+  return Date.now() + 7 * 86400000; // đề không hẹn giờ: ẩn 7 ngày
+}
+async function saveToBank(qs, meta) {
+  const bank = await Store.all('bank'); const keys = new Map(bank.map(q => [qKey(q), q.id]));
+  const out = []; let dup = 0;
+  for (const q of qs) {
+    const id = meta.idOf ? meta.idOf(q) : uid();
+    const k = qKey(q); const ex = keys.get(k);
+    if (ex && ex !== id) { dup++; continue; }
+    keys.set(k, id);
+    const o = { ...clone(q), id, grade: +(q.grade || meta.grade), topic: q.topic || meta.topic || '', chapter: q.chapter || meta.chapter || '', set: meta.set, src: 'gv', createdBy: ME.id, createdByName: ME.name, createdAt: Date.now() };
+    if (meta.hideUntil) o.hideUntil = meta.hideUntil; else delete o.hideUntil;
+    if (meta.examId) o.examId = meta.examId;
+    delete o.num; delete o.lab; out.push(o);
+  }
+  if (out.length) await Store.putMany('bank', out);
+  return { added: out.length, dup };
+}
+let IMP_NAME = '';
+// PDF → câu hỏi: ưu tiên AI (đọc được công thức, cả PDF scan); không có AI thì trích chữ bằng pdf.js
+async function pdfToQuestions(f) {
+  const c = getAI();
+  if (c.key && c.provider !== 'openai') {
+    toast('AI đang đọc file PDF… (có thể mất 1–2 phút)');
+    return cleanAI(await callAI(convPrompt(true), { mime: 'application/pdf', b64: await readAsB64(f) }));
+  }
+  await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const doc = await pdfjsLib.getDocument({ data: await f.arrayBuffer() }).promise; let out = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const tc = await (await doc.getPage(i)).getTextContent(); let line = [], lastY = null; const lines = [];
+    for (const it of tc.items) { const y = Math.round(it.transform[5]); if (lastY != null && Math.abs(y - lastY) > 3) { lines.push(line.join('')); line = []; } line.push(it.str); lastY = y; }
+    if (line.length) lines.push(line.join('')); out.push(lines.join('\n'));
+  }
+  const txt = autoLatex(out.join('\n').replace(/[ \t]+\n/g, '\n'));
+  if (txt.replace(/\s/g, '').length < 30) throw new Error('PDF này là bản scan (ảnh) – cần bật AI (Gemini hoặc Claude) ở mục "Cài đặt AI" để đọc.');
+  toast(c.key ? 'Đã trích chữ từ PDF – kiểm tra lại công thức' : 'Đã trích chữ từ PDF. Công thức trong PDF thường bị vỡ – nên bật AI ở mục "Cài đặt AI" để chuyển chính xác.', '');
+  return txt;
+}
+function importModal(g0) { IMP_NAME = '';
   const m = modal(`<h3>${ic('upload', 20)} Nhập câu hỏi vào ngân hàng</h3>
-    <div class="row"><div class="fld" style="max-width:140px"><label>Khối</label><select id="iG" class="inp">${[6, 7, 8, 9].map(k => `<option ${k === g0 ? 'selected' : ''}>${k}</option>`).join('')}</select></div><div class="fld"><label>Chủ đề mặc định (nếu câu không ghi)</label><input id="iTp" class="inp" placeholder="VD: Căn bậc hai"></div><div class="fld"><label>Tải file Word (.docx) / .txt</label><input type="file" id="iF" class="inp" accept=".docx,.txt,.tex,.md"></div></div>
+    <div class="row"><div class="fld" style="max-width:140px"><label>Khối</label><select id="iG" class="inp">${[6, 7, 8, 9].map(k => `<option ${k === g0 ? 'selected' : ''}>${k}</option>`).join('')}</select></div><div class="fld"><label>Chủ đề mặc định (nếu câu không ghi)</label><input id="iTp" class="inp" placeholder="VD: Căn bậc hai"></div><div class="fld"><label>Tải file Word (.docx) hoặc PDF</label><input type="file" id="iF" class="inp" accept=".docx,.pdf,.txt,.tex,.md"></div></div>
     <div class="editor" style="margin-top:0"><div><div class="tb"></div><textarea id="iTx" class="inp mono" style="min-height:360px" placeholder="Dán câu hỏi theo định dạng: Câu 1. [TN] …"></textarea><div class="row" style="margin-top:8px"><button class="btn sm" id="iAuto">${ic('wand', 15)} Chuẩn hoá công thức</button><button class="btn sm" id="iAI">${ic('sparkles', 15)} AI chuẩn hoá</button><button class="btn sm acc" id="iVer">${ic('sparkles', 15)} AI kiểm chứng đáp án</button><button class="btn sm" id="iHelp">${ic('help', 15)} Định dạng</button></div></div><div><div class="pvhead" id="iCnt"></div><div class="pv" id="iPv" style="max-height:440px"></div></div></div>
     <div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="iGo">Nhập vào ngân hàng</button></div>`, { wide: true, sticky: true });
   const ta = m.querySelector('#iTx'); const up = () => { const qs = parseQuestions(ta.value); m.querySelector('#iCnt').textContent = `Nhận dạng được ${qs.length} câu`; m.querySelector('#iPv').innerHTML = previewHTML(qs); };
@@ -2982,6 +3039,8 @@ function importModal(g0) {
   m.querySelector('#iF').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try {
+      IMP_NAME = f.name.replace(/\.[^.]+$/, '');
+      if (/\.pdf$/i.test(f.name)) { e.target.value = ''; ta.value = await pdfToQuestions(f); up(); return; }
       if (!/\.docx$/i.test(f.name)) { ta.value = await f.text(); up(); return; }
       toast('Đang đọc file Word…'); const r = await readWord(f); e.target.value = '';
       const pick = await chooseDocxExam(r, { bank: true }); if (!pick) return;
@@ -2992,8 +3051,8 @@ function importModal(g0) {
   m.querySelector('#iGo').onclick = e => busy(e.currentTarget, async () => {
     const qs = parseQuestions(ta.value); if (!qs.length) throw new Error('Chưa nhận dạng được câu hỏi nào');
     const g = +m.querySelector('#iG').value, tp = m.querySelector('#iTp').value.trim();
-    for (const q of qs) await Store.put('bank', { ...q, grade: g, topic: q.topic || tp, createdBy: ME.id, createdAt: Date.now() });
-    m.remove(); toast(`Đã nhập ${qs.length} câu vào ngân hàng Toán ${g}`, 'ok'); go('bank', { g });
+    const r = await saveToBank(qs, { grade: g, topic: tp, set: 'GV ' + ME.name + (IMP_NAME ? ': ' + IMP_NAME : '') });
+    m.remove(); toast(`Đã lưu ${r.added} câu vào kho Toán ${g}${r.dup ? ` · bỏ qua ${r.dup} câu đã có` : ''}`, 'ok'); go('bank', { g });
   });
 }
 
