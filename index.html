@@ -1619,7 +1619,7 @@ function groupByType(qs) { const parts = []; for (const t of TYPES) { const l = 
 function bindQ(root, api) {
   root.addEventListener('click', e => {
     const o = e.target.closest('.opt'); if (o && !o.disabled && o.dataset.q) { api.set(o.dataset.q, +o.dataset.o); return; }
-    const t = e.target.closest('.tfb'); if (t && !t.disabled) { const q = api.q(t.dataset.q); const cur = [...(api.get(q.id) || q.statements.map(() => null))]; while (cur.length < q.statements.length) cur.push(null); cur[+t.dataset.i] = t.dataset.v === '1'; api.set(q.id, cur); return; }
+    const t = e.target.closest('.tfb'); if (t && !t.disabled) { const q = api.q(t.dataset.q); const cur = [...(api.get(q.id) || q.statements.map(() => null))]; while (cur.length < q.statements.length) cur.push(null); const nv = t.dataset.v === '1'; cur[+t.dataset.i] = cur[+t.dataset.i] === nv ? null : nv; api.set(q.id, cur); return; }
     const c = e.target.closest('[data-check]'); if (c) { api.check(c.dataset.check); return; }
     const r = e.target.closest('[data-retry]'); if (r && api.retry) { api.retry(r.dataset.retry); }
   });
@@ -1799,7 +1799,7 @@ const emptyBox = (icon, title, sub = '') => `<div class="empty"><div class="ei">
 /* ---------- Data helpers ---------- */
 async function myClasses() { const c = await Store.all('classes'); return (ME.role === 'admin' ? c : c.filter(x => x.teacherId === ME.id)).sort((a, b) => a.name.localeCompare(b.name, 'vi')); }
 async function myExams() { const e = await Store.all('exams'); return (ME.role === 'admin' ? e : e.filter(x => x.createdBy === ME.id)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); }
-function lateInfo(ex) { const S = { ...DEF_SET, ...(ex.settings || {}) }; if (!(S.lateMin > 0) || !S.start) return null; const s = new Date(S.start).getTime(); if (!isFinite(s)) return null; return { start: s, cutoff: s + S.lateMin * 60000, endAll: S.duration ? s + S.duration * 60000 : null, min: S.lateMin }; }
+function lateInfo(ex) { const S = { ...DEF_SET, ...(ex.settings || {}) }; if (!(S.lateMin > 0) || !S.start) return null; const s = new Date(S.start).getTime(); if (!isFinite(s)) return null; return { start: s, cutoff: s + S.lateMin * 60000, endAll: null, min: S.lateMin }; }
 function examWindow(ex) { const now = Date.now(), S = ex.settings || {}; const s = S.start ? new Date(S.start).getTime() : 0; const e = S.end ? new Date(S.end).getTime() : Infinity; return { open: now >= s && now <= e, notYet: now < s, closed: now > e, s, e }; }
 function examVisible(ex, u) { if (!ex.published) return false; if (ex.kind === 'public') return true; return (ex.classes || []).includes(u.classId); }
 async function getProgress() { return (await Store.get('progress', ME.id))?.map || {}; }
@@ -1813,7 +1813,8 @@ VIEWS.home = async el => {
   const [subs, exams, prog] = [(await Store.all('submissions')).filter(s => s.userId === ME.id), await Store.all('exams'), await getProgress()];
   const cls = ME.classId ? await Store.get('classes', ME.classId) : null;
   const mine = exams.filter(e => e.kind === 'class' && examVisible(e, ME));
-  const pending = mine.filter(e => !subs.some(s => s.examId === e.id) && !examWindow(e).closed);
+  await loadMyStarts(mine);
+  const pending = mine.filter(e => !subs.some(s => s.examId === e.id) && (!examWindow(e).closed || MY_STARTS.has(e.id)));
   const vals = Object.values(prog); const right = vals.filter(Boolean).length;
   const shown = subs.filter(s => s.snap?.settings?.showScore !== false && !s.pending);
   const avg = shown.length ? shown.reduce((t, s) => t + (s.outOf === 10 ? s.score : s.score / s.outOf * 10), 0) / shown.length : null;
@@ -1915,19 +1916,22 @@ VIEWS.practice = async (el, p) => {
   });
 };
 
+let MY_STARTS = new Set(); // các đề học sinh đang làm dở (ghi trên máy chủ)
+async function loadMyStarts(exams) { MY_STARTS = new Set(); if (!ME || ME.role !== 'student') return; const r = await Promise.all(exams.map(e => Store.get('starts', `${e.id}_${ME.id}`).catch(() => null))); r.forEach(x => x && MY_STARTS.add(x.examId)); }
 function examRow(e, subs) {
   const w = examWindow(e); const mySubs = subs.filter(s => s.examId === e.id); const S = e.settings;
   const left = S.attempts > 0 ? S.attempts - mySubs.length : Infinity;
   let st = '', btn = '';
   const last = mySubs.sort((a, b) => b.submittedAt - a.submittedAt)[0];
   if (last) { const rel = released(last, e) && S.showScore; st = `<span class="pill ok">Đã nộp${rel && !last.pending ? ` · ${fmtNum(last.score)}/${fmtNum(last.outOf)}` : ''}</span>`; btn = `<button class="btn sm" data-go="result" data-p="${P({ id: last.id })}">${ic('eye', 15)} Xem kết quả</button>`; }
-  const li = lateInfo(e); const tooLate = li && Date.now() > li.cutoff && !lsGet(`draft_${e.id}_${ME.id}`);
-  if (w.notYet) st += ` <span class="pill">Mở lúc ${fmtDate(w.s)}</span>`;
+  const li = lateInfo(e); const doing = MY_STARTS.has(e.id) || !!lsGet(`draft_${e.id}_${ME.id}`); const tooLate = li && Date.now() > li.cutoff && !doing;
+  if (doing && left > 0) { st = `<span class="pill warn">Đang làm dở</span>`; btn = `<button class="btn sm pri" data-take="${e.id}">${ic('send', 15)} Tiếp tục làm bài</button>`; }
+  else if (w.notYet) st += ` <span class="pill">Mở lúc ${fmtDate(w.s)}</span>`;
   else if (w.closed) st += ` <span class="pill bad">Đã hết hạn</span>`;
   else if (tooLate && !last) st = `<span class="pill bad">Quá giờ vào thi</span>`;
   else if (tooLate) {}
   else if (left > 0) btn += ` <button class="btn sm pri" data-take="${e.id}">${ic('send', 15)} ${last ? 'Làm lại' : 'Làm bài'}</button>`;
-  if (!last && !w.closed && !w.notYet && !tooLate) st = `<span class="pill warn">Chưa làm</span>`;
+  if (!doing && !last && !w.closed && !w.notYet && !tooLate) st = `<span class="pill warn">Chưa làm</span>`;
   const dl = (li ? ` · Giờ thi: ${fmtDate(li.start)} (vào muộn tối đa ${li.min}')` : '') + (isFinite(w.e) ? ` · Hạn: ${fmtDate(w.e)}` : '');
   return `<div class="trow"><div class="ti">${ic(e.kind === 'public' ? 'book' : 'clipboard', 22)}</div><div class="tx"><b>${esc(e.title)}</b><small>${e.questions.length} câu · ${S.duration ? S.duration + ' phút' : 'Không giới hạn thời gian'}${dl}${S.attempts > 0 ? ` · ${S.attempts} lượt` : ''}${e.source === 'ai' ? ' · Đề AI' : ''}</small></div><div class="row">${st}${btn}</div></div>`;
 }
@@ -1936,6 +1940,7 @@ function bindExamRows(el, exams) { el.querySelectorAll('[data-take]').forEach(b 
 VIEWS.tests = async (el, p) => {
   const tab = p.tab || 'class';
   const [exams, subs, bank] = [await Store.all('exams'), (await Store.all('submissions')).filter(s => s.userId === ME.id), await Store.all('bank')];
+  await loadMyStarts(exams.filter(e => e.kind === 'class' || e.kind === 'public'));
   const tabs = `<div class="tabs" style="margin-bottom:18px">${[['class', 'Đề giáo viên giao', 'clipboard'], ['public', 'Đề luyện sẵn (AI / ngân hàng)', 'book'], ['random', 'Tự tạo đề ngẫu nhiên', 'shuffle']].map(([k, l, i]) => `<button class="${k === tab ? 'on' : ''}" data-go="tests" data-p="${P({ tab: k })}">${ic(i, 16)} ${l}</button>`).join('')}</div>`;
   if (tab === 'class') {
     const l = exams.filter(e => e.kind === 'class' && examVisible(e, ME)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -2140,14 +2145,19 @@ let TEMP_SUB = null;
 async function openExam(ex, opt = {}) {
   const preview = !!opt.preview;
   const S = { ...clone(DEF_SET), ...ex.settings };
-  if (!preview && !opt.adhoc && ME.role === 'student') {
+  const real = !preview && !opt.adhoc && ME.role === 'student';
+  // Lượt làm đang dở được ghi trên máy chủ → đổi máy / xoá trình duyệt vẫn giữ đúng giờ bắt đầu
+  const stId = `${ex.id}_${ME.id}`; let started = null;
+  if (real) { try { started = await Store.get('starts', stId); } catch (e) { } }
+  if (real) {
     const w = examWindow(ex);
-    if (w.notYet) return toast('Bài kiểm tra chưa mở', 'bad');
-    if (w.closed) return toast('Bài kiểm tra đã hết hạn', 'bad');
+    const resuming = !!(started || lsGet(`draft_${ex.id}_${ME.id}`));
+    if (!resuming && w.notYet) return toast('Bài kiểm tra chưa mở', 'bad');
+    if (!resuming && w.closed) return toast('Bài kiểm tra đã hết hạn', 'bad');
     const n = (await Store.all('submissions')).filter(s => s.examId === ex.id && s.userId === ME.id).length;
-    if (S.attempts > 0 && n >= S.attempts) return toast('Em đã hết lượt làm bài này', 'bad');
+    if (S.attempts > 0 && n >= S.attempts) { if (started) Store.del('starts', stId).catch(() => { }); lsDel(`draft_${ex.id}_${ME.id}`); return toast('Em đã hết lượt làm bài này', 'bad'); }
     const li = lateInfo(ex);
-    if (li && Date.now() > li.cutoff && !lsGet(`draft_${ex.id}_${ME.id}`)) {
+    if (li && Date.now() > li.cutoff && !resuming) {
       modal(`<h3>${ic('clock', 20)} Không thể vào thi</h3><p>Bài kiểm tra bắt đầu lúc <b>${fmtDate(li.start)}</b>. Em đã vào muộn quá <b>${li.min} phút</b> nên không được làm bài.</p><p class="small muted">Nếu có lý do chính đáng, em hãy báo giáo viên.</p><div class="mact"><button class="btn pri" data-close>Đã hiểu</button></div>`);
       return;
     }
@@ -2155,6 +2165,12 @@ async function openExam(ex, opt = {}) {
   const layer = document.createElement('div'); layer.id = 'examLayer'; document.body.appendChild(layer); document.body.style.overflow = 'hidden';
   const dkey = `draft_${ex.id}_${ME.id}`;
   let draft = preview ? null : lsGet(dkey);
+  if (real && started) { // ưu tiên giờ bắt đầu & bài làm lưu trên máy chủ
+    if (!draft || draft.startedAt !== started.startedAt) draft = { startedAt: started.startedAt, answers: started.answers || {}, checked: started.checked || {}, order: started.order, optOrder: started.optOrder || {}, tab: started.tab || 0 };
+    else { draft.answers = { ...(started.answers || {}), ...draft.answers }; }
+  } else if (real && draft && !started) { // bài dở chỉ có trên máy này → ghi lên máy chủ
+    Store.put('starts', { id: stId, examId: ex.id, userId: ME.id, ...draft }).catch(() => { });
+  }
   let timer = null;
   const onVis = () => { if (document.hidden && draft && !preview) { draft.tab = (draft.tab || 0) + 1; lsSet(dkey, draft); setTimeout(() => toast(`Cảnh báo: em đã rời khỏi trang làm bài (${draft.tab} lần)`, 'bad'), 300); } };
   const close = () => { clearInterval(timer); document.removeEventListener('visibilitychange', onVis); layer.remove(); document.body.style.overflow = ''; };
@@ -2164,7 +2180,7 @@ async function openExam(ex, opt = {}) {
     layer.innerHTML = `<div class="intro"><div class="card"><span class="pill ${preview ? 'warn' : 'pri'}">${preview ? 'XEM THỬ (không lưu kết quả)' : 'Toán ' + ex.grade}</span><h2 style="margin-top:12px">${esc(ex.title)}</h2>${ex.desc ? `<p class="muted">${esc(ex.desc)}</p>` : ''}
       <div class="ilist"><div><b>${ex.questions.length}</b><span>câu hỏi</span></div><div><b>${S.duration ? S.duration + "'" : '∞'}</b><span>thời gian làm bài</span></div><div><b>${S.scale10 ? '10' : fmtNum(ex.questions.reduce((t, q) => t + qPts(S, q), 0))}</b><span>thang điểm</span></div></div>
       <p class="small"><b>Cấu trúc:</b> ${parts.map((p, i) => `Phần ${ROMAN[i]} – ${TYPE_SHORT[p.type]} (${p.list.length} câu)`).join(' · ')}</p>
-      <ul class="rules">${(() => { const li = (preview || opt.adhoc) ? null : lateInfo(ex); return li ? `<li><b>Giờ thi: ${fmtDate(li.start)}</b>. Chỉ được vào thi trước ${fmtDate(li.cutoff)} (muộn tối đa ${li.min} phút)${li.endAll ? `; tất cả nộp bài lúc <b>${fmtDate(li.endAll)}</b> – vào muộn sẽ bị mất thời gian` : ''}.</li>` : `<li>Thời gian bắt đầu tính khi em bấm <b>Bắt đầu làm bài</b>; hết giờ hệ thống tự nộp.</li>`; })()}
+      <ul class="rules">${(() => { const li = (preview || opt.adhoc) ? null : lateInfo(ex); return li ? `<li><b>Giờ thi: ${fmtDate(li.start)}</b>. Chỉ được vào thi trước ${fmtDate(li.cutoff)} (muộn tối đa ${li.min} phút)${li.endAll ? `` : ''}. Em được làm đủ <b>${S.duration || '∞'} phút</b> kể từ khi bấm “Bắt đầu”.</li>` : `<li>Thời gian bắt đầu tính khi em bấm <b>Bắt đầu làm bài</b>; hết giờ hệ thống tự nộp.</li>`; })()}
       <li>${S.tfMode === 'linear' ? 'Câu Đúng/Sai: mỗi ý đúng được 1/4 số điểm của câu.' : 'Câu Đúng/Sai: đúng 1 ý được 10%, 2 ý 25%, 3 ý 50%, cả 4 ý 100% điểm câu.'}</li>
       <li>Câu trả lời ngắn: nhập số, dùng dấu phẩy cho số thập phân (VD: <b>-2,5</b>), phân số viết <b>3/4</b>.</li>
       ${cnt[3] ? '<li>Câu tự luận: gõ công thức trong cặp dấu $…$, ví dụ <b>$x^2-4=0$</b>.</li>' : ''}
@@ -2176,6 +2192,7 @@ async function openExam(ex, opt = {}) {
     const optOrder = {}; ex.questions.forEach(q => { if (q.type === 'mc') { const o = q.options.map((_, i) => i); optOrder[q.id] = S.shuffleOpt ? shuffle(o) : o; } });
     draft = { startedAt: Date.now(), answers: {}, checked: {}, order, optOrder, tab: 0 };
     if (!preview) lsSet(dkey, draft);
+    if (real) { try { await Store.put('starts', { id: stId, examId: ex.id, userId: ME.id, userName: ME.name, classId: ME.classId || '', ...draft }); } catch (e) { toast('Không ghi được giờ bắt đầu lên máy chủ – kiểm tra mạng', 'bad'); } }
   } else toast('Tiếp tục bài làm đang dở');
   document.addEventListener('visibilitychange', onVis);
   const qmap = Object.fromEntries(ex.questions.map(q => [q.id, q]));
@@ -2183,12 +2200,13 @@ async function openExam(ex, opt = {}) {
   const ordParts = groupByType(draft.order.map(id => qmap[id]));
   const win = examWindow(ex);
   const li = (preview || opt.adhoc) ? null : lateInfo(ex);
-  const endAt = Math.min(S.duration ? draft.startedAt + S.duration * 60000 : Infinity, (preview || opt.adhoc) ? Infinity : win.e, li && li.endAll ? li.endAll : Infinity);
+  // Mỗi học sinh được làm ĐỦ thời gian của đề, tính từ lúc em bấm Bắt đầu (không phụ thuộc giờ đóng đề)
+  const endAt = S.duration ? draft.startedAt + S.duration * 60000 : (preview || opt.adhoc) ? Infinity : win.e;
   const numOf = {}; ordParts.forEach(p => p.list.forEach((q, i) => numOf[q.id] = i + 1));
   const ctx = id => {
     const q = qmap[id], ck = S.instant && draft.checked[id];
     let extra = '';
-    if (S.instant && !ck && (q.type === 'tf' || q.type === 'sa')) extra = `<div class="qbtns"><button class="btn sm" data-check="${id}">${ic('check', 15)} Kiểm tra câu này</button></div>`;
+    if (S.instant && !ck && q.type !== 'es') extra = `<div class="qbtns"><button class="btn sm" data-check="${id}">${ic('check', 15)} Kiểm tra câu này</button></div>`;
     return { ans: draft.answers[id], optOrder: draft.optOrder[id], locked: ck, feedback: ck, showKey: ck && S.showAnswer, showExplain: ck && S.showExplain, extra, pts: qPts(S, q) };
   };
   const answered = id => { const a = draft.answers[id]; if (a == null) return false; if (Array.isArray(a)) return a.some(v => v != null); return String(a).trim() !== ''; };
@@ -2211,11 +2229,12 @@ async function openExam(ex, opt = {}) {
   };
   drawNav();
   layer.querySelector('#navg').onclick = e => { const b = e.target.closest('[data-jump]'); if (b) layer.querySelector('#q_' + CSS.escape(b.dataset.jump)).scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-  const save = () => { if (!preview) lsSet(dkey, draft); };
+  const sync = debounce(() => { if (real) Store.put('starts', { id: stId, examId: ex.id, userId: ME.id, userName: ME.name, classId: ME.classId || '', ...draft }).catch(() => { }); }, 4000);
+  const save = () => { if (!preview) { lsSet(dkey, draft); sync(); } };
   const rer = id => replaceCard(box, qmap[id], cardHTML(qmap[id], numOf[id], 'take', ctx(id)));
   bindQ(box, {
     q: id => qmap[id], get: id => draft.answers[id],
-    set: (id, v, silent) => { if (S.instant && draft.checked[id]) return; draft.answers[id] = v; if (S.instant && qmap[id].type === 'mc') draft.checked[id] = true; save(); if (!silent) rer(id); drawNav(); },
+    set: (id, v, silent) => { if (S.instant && draft.checked[id]) return; if (qmap[id].type === 'mc' && draft.answers[id] === v) v = null; /* bấm lại phương án đang chọn = bỏ chọn */ draft.answers[id] = v; save(); if (!silent) rer(id); drawNav(); },
     check: id => { if (!answered(id)) return toast('Em chưa trả lời câu này'); draft.checked[id] = true; save(); rer(id); drawNav(); }
   });
   let done = false;
@@ -2227,7 +2246,9 @@ async function openExam(ex, opt = {}) {
     const sub = { id: uid(), examId: ex.id, examTitle: ex.title, grade: ex.grade, kind: ex.kind, userId: ME.id, userName: ME.name, classId: ME.classId || '', startedAt: draft.startedAt, submittedAt: Date.now(), answers: draft.answers, order: draft.order, optOrder: draft.optOrder, tab: draft.tab || 0, auto: !!auto, essay: {}, ...R, snap: { id: ex.id, title: ex.title, grade: ex.grade, kind: ex.kind, questions: ex.questions, settings: S } };
     if (preview) { TEMP_SUB = sub; close(); go('result', { temp: 1 }); return; }
     try { await Store.put('submissions', sub); } catch (e) { done = false; toast('Lỗi lưu bài: ' + e.message, 'bad'); return; }
-    lsDel(dkey); close(); toast(auto ? 'Hết giờ – hệ thống đã tự nộp bài' : 'Nộp bài thành công!', 'ok');
+    lsDel(dkey); if (real) Store.del('starts', stId).catch(() => { }); close();
+    if (auto) modal(`<h3>${ic('clock', 20)} Hết giờ làm bài</h3><p>Đã hết <b>${S.duration} phút</b>. Hệ thống đã tự động nộp bài của em${R.pending ? '' : ''}.</p><div class="mact"><button class="btn pri" data-close>Xem kết quả</button></div>`);
+    else toast('Nộp bài thành công!', 'ok');
     go('result', { id: sub.id });
   };
   layer.querySelector('#bSub').onclick = () => submit(false); layer.querySelector('#bSub2').onclick = () => submit(false);
@@ -2393,7 +2414,7 @@ VIEWS.examEdit = async (el, p) => {
       <div class="row"><div class="fld"><label>Thời gian (phút, 0 = không giới hạn)</label><input class="inp" type="number" min="0" data-n="duration" value="${S.duration}"></div><div class="fld"><label>Số lượt làm (0 = không giới hạn)</label><input class="inp" type="number" min="0" data-n="attempts" value="${S.attempts}"></div></div>
       <div class="row"><div class="fld"><label>Mở từ (giờ bắt đầu thi)</label><input class="inp" type="datetime-local" data-t="start" value="${S.start || ''}"></div><div class="fld"><label>Hạn chót</label><input class="inp" type="datetime-local" data-t="end" value="${S.end || ''}"></div><div class="fld" style="max-width:170px"><label>Vào muộn tối đa (phút)</label><input class="inp" type="number" min="0" data-n="lateMin" value="${S.lateMin ?? 15}"></div></div>
       <div class="small muted" id="eLate" style="margin:-6px 0 10px"></div>
-      <div class="grid2" style="gap:4px 18px">${tgl('shuffleQ', 'Đảo thứ tự câu (trong từng phần)')}${tgl('shuffleOpt', 'Đảo phương án A, B, C, D')}${tgl('instant', 'Hiện kết quả từng câu ngay khi làm')}${tgl('scale10', 'Quy điểm về thang 10')}</div>
+      <div class="grid2" style="gap:4px 18px">${tgl('shuffleQ', 'Đảo thứ tự câu (trong từng phần)')}${tgl('shuffleOpt', 'Đảo phương án A, B, C, D')}${tgl('instant', 'Cho xem đúng/sai từng câu khi làm (câu đã bấm “Kiểm tra” sẽ khoá)')}${tgl('scale10', 'Quy điểm về thang 10')}</div>
       <div class="small" style="font-weight:700;margin:12px 0 2px">Sau khi nộp bài, học sinh được xem:</div>
       <div class="grid2" style="gap:4px 18px">${tgl('showScore', 'Điểm số')}${tgl('showWrong', 'Câu sai, ý sai')}${tgl('showAnswer', 'Đáp án đúng')}${tgl('showExplain', 'Lời giải chi tiết')}</div>
       <div class="row" style="margin-top:10px"><div class="fld"><label>Thời điểm công bố</label><select class="inp" id="eRel"><option value="now" ${S.release !== 'after' ? 'selected' : ''}>Ngay khi nộp bài</option><option value="after" ${S.release === 'after' ? 'selected' : ''}>Sau khi hết hạn chót</option></select></div><div class="fld"><label>Chấm câu Đúng/Sai</label><select class="inp" id="eTf"><option value="ladder" ${S.tfMode !== 'linear' ? 'selected' : ''}>Theo bậc: 1 ý 10% · 2 ý 25% · 3 ý 50% · 4 ý 100%</option><option value="linear" ${S.tfMode === 'linear' ? 'selected' : ''}>Theo từng ý (mỗi ý đúng = 1/4 điểm câu)</option></select></div></div>
@@ -2427,7 +2448,7 @@ VIEWS.examEdit = async (el, p) => {
     $('#qCount').textContent = `${parsed.length} câu · ` + TYPES.map(t => `${TYPE_SHORT[t]} ${parsed.filter(q => q.type === t).length}`).join(' · ');
     const tot = parsed.reduce((t, q) => t + qPts(S, q), 0);
     const li = lateInfo({ settings: S });
-    $('#eLate').innerHTML = !(S.lateMin > 0) ? 'Không giới hạn giờ vào thi.' : li ? `⏱ Học sinh phải bắt đầu trước <b>${fmtDate(li.cutoff)}</b> (muộn tối đa ${S.lateMin} phút); vào sau sẽ không được làm bài.${li.endAll ? ` Mọi bài nộp chung lúc <b>${fmtDate(li.endAll)}</b>.` : ''}` : '<span style="color:#a35a00">⚠ Hãy đặt “Mở từ” (giờ bắt đầu thi) để áp dụng giới hạn vào muộn.</span>';
+    $('#eLate').innerHTML = !(S.lateMin > 0) ? 'Không giới hạn giờ vào thi.' : li ? `⏱ Học sinh phải bắt đầu trước <b>${fmtDate(li.cutoff)}</b> (muộn tối đa ${S.lateMin} phút); vào sau sẽ không được làm bài. Mỗi em được làm đủ <b>${S.duration || '∞'} phút</b> tính từ lúc em bấm “Bắt đầu”.` : '<span style="color:#a35a00">⚠ Hãy đặt “Mở từ” (giờ bắt đầu thi) để áp dụng giới hạn vào muộn.</span>';
     $('#eTotal').textContent = `Tổng điểm thô: ${fmtNum(tot)}${S.scale10 ? ' → quy về thang 10' : ''}`;
     const bad = parsed.map((q, i) => [i, qWarnings(q)]).filter(x => x[1].length);
     $('#warns').innerHTML = bad.length ? `<div class="warnbox">⚠ ${bad.length} câu cần kiểm tra: ${bad.slice(0, 6).map(([i, w]) => `Câu ${i + 1} (${esc(w.join(', '))})`).join('; ')}${bad.length > 6 ? '…' : ''}</div>` : '';
@@ -3018,8 +3039,16 @@ VIEWS.users = async (el, p) => {
         ${on ? `<div class="ubody"><div style="margin-bottom:10px">${table([t])}</div>${cs.length ? cs.map(clsBlock).join('') : '<div class="small muted">Giáo viên này chưa phụ trách lớp nào (vào mục Lớp học để tạo lớp).</div>'}</div>` : ''}</div>`; }).join('')}
       ${orphanCls.length ? `<div class="ucard${USR_OPEN.has('t:_') ? ' on' : ''}"><div class="uhead" data-tog="t:_"><div style="flex:1"><b>Lớp chưa có giáo viên phụ trách</b></div><span class="pill">${orphanCls.length} lớp</span><span class="chev">${ic(USR_OPEN.has('t:_') ? 'up' : 'down', 18)}</span></div>${USR_OPEN.has('t:_') ? `<div class="ubody">${orphanCls.map(clsBlock).join('')}</div>` : ''}</div>` : ''}
       ${noClass.length ? `<div class="ucard${USR_OPEN.has('t:0') ? ' on' : ''}"><div class="uhead" data-tog="t:0"><div style="flex:1"><b>Học sinh chưa xếp lớp</b></div><span class="pill warn">${noClass.length} học sinh</span><span class="chev">${ic(USR_OPEN.has('t:0') ? 'up' : 'down', 18)}</span></div>${USR_OPEN.has('t:0') ? `<div class="ubody">${table(noClass)}</div>` : ''}</div>` : ''}</div>`;
+  } else if (r === '' || r === 'student') {
+    // Học sinh chỉ hiện khi đã chọn lớp
+    const cl = p.cl || ''; const staffNm = id => users.find(u => u.id === id)?.name || 'chưa có GV';
+    const cs = [...classes].sort((a, b) => a.grade - b.grade || a.name.localeCompare(b.name, 'vi', { numeric: true }));
+    const stu = cl === '_none' ? list.filter(u => u.role === 'student' && (!u.classId || !classes.some(c => c.id === u.classId))) : cl ? list.filter(u => u.role === 'student' && u.classId === cl).sort(byName) : [];
+    const sel = `<div class="row" style="align-items:center;gap:10px;margin:${r ? '0' : '18px'} 0 12px"><b>${ic('users', 16)} Danh sách học sinh theo lớp:</b><select class="inp" id="fCl" style="max-width:340px"><option value="">— Chọn lớp —</option>${cs.map(c => `<option value="${c.id}" ${cl === c.id ? 'selected' : ''}>Lớp ${esc(c.name)} · GV ${esc(staffNm(c.teacherId))} (${users.filter(u => u.role === 'student' && u.classId === c.id).length})</option>`).join('')}<option value="_none" ${cl === '_none' ? 'selected' : ''}>Học sinh chưa xếp lớp</option></select></div>`;
+    body = (r === '' ? table(list.filter(u => u.role !== 'student')) : '') + sel + (cl ? (stu.length ? table(stu) : emptyBox('users', 'Lớp này chưa có học sinh')) : `<div class="card small muted">Chọn một lớp để xem danh sách học sinh.</div>`);
   } else body = table(list);
   el.innerHTML = `<div class="pagebar"><div class="tabs">${[['byt', 'Theo giáo viên'], ['', 'Tất cả'], ['admin', 'Quản trị'], ['teacher', 'Giáo viên'], ['student', 'Học sinh']].map(([k, l]) => `<button class="${k === r ? 'on' : ''}" data-go="users" data-p="${P({ r: k })}">${l}${k === 'byt' ? '' : ` (${users.filter(u => !k || u.role === k).length})`}</button>`).join('')}</div><span class="sp"></span><button class="btn pri" id="bNewU">${ic('plus', 16)} Tạo tài khoản</button></div>${body}`;
+  if ($('#fCl')) $('#fCl').onchange = e => go('users', { ...p, r, cl: e.target.value });
   el.querySelectorAll('[data-tog]').forEach(b => b.onclick = e => { if (e.target.closest('select,input,label.tg')) return; const k = b.dataset.tog; USR_OPEN.has(k) ? USR_OPEN.delete(k) : USR_OPEN.add(k); go('users', p); });
   const upd = async (id, f) => { const u = users.find(x => x.id === id); f(u); await Store.put('users', u); toast('Đã cập nhật', 'ok'); };
   el.querySelectorAll('[data-role]').forEach(s => s.onchange = () => upd(s.dataset.role, u => u.role = s.value).then(() => go('users', p)));
@@ -3055,7 +3084,7 @@ VIEWS.account = async el => {
     ${ME.role === 'admin' && Store.mode === 'local' ? `<div class="card gap"><h3>${ic('download')} Dữ liệu (chế độ dùng thử)</h3><p class="small muted">Sao lưu / khôi phục toàn bộ dữ liệu trên trình duyệt này.</p><div class="row"><button class="btn" id="bBk">${ic('download', 16)} Sao lưu (.json)</button><label class="btn">${ic('upload', 16)} Khôi phục<input type="file" id="bRs" accept=".json" class="hide"></label><button class="btn danger" id="bRst">${ic('trash', 16)} Xoá toàn bộ & tạo lại dữ liệu mẫu</button></div></div>` : ''}`;
   $('#acS').onclick = async () => { ME.name = $('#acN').value.trim() || ME.name; await Store.put('users', ME); toast('Đã lưu', 'ok'); startApp(); };
   if ($('#pwS')) $('#pwS').onclick = () => changePwModal(ME, () => go('account'));
-  const COLS = ['users', 'classes', 'bank', 'exams', 'submissions', 'progress', 'images', 'matrices'];
+  const COLS = ['users', 'classes', 'bank', 'exams', 'submissions', 'progress', 'images', 'matrices', 'starts'];
   if ($('#bBk')) {
     $('#bBk').onclick = async () => { const d = {}; for (const c of COLS) d[c] = await Store.all(c); download(`toanthcs_backup_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(d), 'application/json'); };
     $('#bRs').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); if (!await ask('Khôi phục sẽ ghi đè toàn bộ dữ liệu hiện tại. Tiếp tục?', 'Khôi phục', true)) return; await LocalStore.clearAll(); for (const c of COLS) if (d[c] && d[c].length) await LocalStore.putMany(c, d[c]); toast('Đã khôi phục', 'ok'); location.reload(); } catch (err) { toast('Tệp không hợp lệ', 'bad'); } };
