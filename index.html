@@ -295,6 +295,11 @@ textarea.inp{resize:vertical}
 .warnbox{margin-top:8px;padding:10px 12px;border-radius:10px;background:#fff6e5;color:#8a4b00;font-size:13px}
 /* Lists */
 .elist{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px}
+.ucard{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh);margin-bottom:12px;overflow:hidden}
+.ucard .uhead{display:flex;align-items:center;gap:10px;padding:14px 16px;cursor:pointer;flex-wrap:wrap}
+.ucard .uhead:hover{background:#f6f8fd}.ucard.on .uhead{border-bottom:1px solid var(--line);background:#f6f8fd}
+.ucard .ubody{padding:14px 16px}.ucard .chev{color:var(--muted);display:flex}
+.ucls{border:1px dashed var(--line);border-radius:12px;padding:12px 14px;margin-top:10px}
 .ecard{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:var(--sh);display:flex;flex-direction:column;gap:10px}
 .ecard h4{margin:0;font-size:16px}
 .ecard .meta{display:flex;gap:6px;flex-wrap:wrap}
@@ -432,6 +437,8 @@ const ICONS = {
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
   refresh: '<polyline points="23 4 23 10 17 10"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/>',
   wand: '<path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8L19 13M17.8 6.2L19 5M12.2 6.2L11 5"/><path d="M3 21l9-9"/>',
+  up: '<polyline points="18 15 12 9 6 15"/>',
+  down: '<polyline points="6 9 12 15 18 9"/>',
   left: '<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>'
 };
 const ic = (n, s = 18) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ''}</svg>`;
@@ -2572,12 +2579,16 @@ VIEWS.examEdit = async (el, p) => {
 
 VIEWS.examResults = async (el, p) => {
   const ex = await Store.get('exams', p.id); if (!ex) { el.innerHTML = emptyBox('x', 'Không tìm thấy đề'); return; }
+  if (ME.role !== 'admin' && ex.createdBy !== ME.id) { el.innerHTML = emptyBox('shield', 'Chỉ giáo viên ra đề mới xem được kết quả'); return; }
   const [subsAll, users, classes] = [await Store.all('submissions'), await Store.all('users'), await Store.all('classes')];
-  const subs = subsAll.filter(s => s.examId === ex.id).sort((a, b) => b.submittedAt - a.submittedAt);
+  // GV chỉ thấy học sinh thuộc các lớp mình phụ trách
+  const myCls = ME.role === 'admin' ? null : new Set(classes.filter(c => c.teacherId === ME.id).map(c => c.id));
+  const visible = uid0 => { if (!myCls) return true; const u = users.find(x => x.id === uid0); return !!u && u.role === 'student' && myCls.has(u.classId); };
+  const subs = subsAll.filter(s => s.examId === ex.id && visible(s.userId)).sort((a, b) => b.submittedAt - a.submittedAt);
   const latest = {}; subs.forEach(s => { if (!latest[s.userId]) latest[s.userId] = s; });
   const L = Object.values(latest);
   const cname = id => classes.find(c => c.id === id)?.name || '';
-  const notDone = ex.kind === 'class' ? users.filter(u => u.role === 'student' && u.approved && (ex.classes || []).includes(u.classId) && !latest[u.id]) : [];
+  const notDone = ex.kind === 'class' ? users.filter(u => u.role === 'student' && u.approved && (ex.classes || []).includes(u.classId) && (!myCls || myCls.has(u.classId)) && !latest[u.id]) : [];
   const sc = L.filter(s => !s.pending).map(s => s.outOf ? s.score / s.outOf * 10 : 0);
   const avg = sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : null;
   const bins = Array(10).fill(0); sc.forEach(v => bins[Math.min(9, Math.floor(v))]++); const mx = Math.max(1, ...bins);
@@ -2980,16 +2991,36 @@ VIEWS.classes = async (el, p) => {
   };
 };
 
+const USR_OPEN = new Set(); // giáo viên / lớp đang mở ở trang Người dùng
 VIEWS.users = async (el, p) => {
   if (ME.role !== 'admin') { el.innerHTML = emptyBox('shield', 'Chỉ quản trị viên được truy cập'); return; }
-  const [users, classes] = [await Store.all('users'), await Store.all('classes')]; const r = p.r || '';
+  const [users, classes] = [await Store.all('users'), await Store.all('classes')]; const r = p.r == null ? 'byt' : p.r;
+  const byName = (a, b) => a.name.split(' ').pop().localeCompare(b.name.split(' ').pop(), 'vi') || a.name.localeCompare(b.name, 'vi');
   const list = users.filter(u => !r || u.role === r).sort((a, b) => (a.approved === b.approved ? 0 : a.approved ? 1 : -1) || a.role.localeCompare(b.role) || a.name.localeCompare(b.name, 'vi'));
-  el.innerHTML = `<div class="pagebar"><div class="tabs">${[['', 'Tất cả'], ['admin', 'Quản trị'], ['teacher', 'Giáo viên'], ['student', 'Học sinh']].map(([k, l]) => `<button class="${k === r ? 'on' : ''}" data-go="users" data-p="${P({ r: k })}">${l} (${users.filter(u => !k || u.role === k).length})</button>`).join('')}</div><span class="sp"></span><button class="btn pri" id="bNewU">${ic('plus', 16)} Tạo tài khoản</button></div>
-  <div class="tblwrap"><table class="tbl"><thead><tr><th>Họ và tên</th><th>Tài khoản</th><th>Vai trò</th><th>Lớp</th><th>Duyệt</th><th></th></tr></thead><tbody>${list.map(u => `<tr><td><b>${esc(u.name)}</b></td><td class="mono small">${esc(u.username || u.email || '')}</td>
+  const row = u => `<tr><td><b>${esc(u.name)}</b></td><td class="mono small">${esc(u.username || u.email || '')}</td>
     <td><select class="inp" style="padding:6px 8px" data-role="${u.id}" ${u.id === ME.id ? 'disabled' : ''}>${['student', 'teacher', 'admin'].map(k => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${ROLE_NAME[k]}</option>`).join('')}</select></td>
     <td>${u.role === 'student' ? `<select class="inp" style="padding:6px 8px" data-cl="${u.id}"><option value="">—</option>${classes.map(c => `<option value="${c.id}" ${u.classId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}</td>
     <td><label class="tg"><input type="checkbox" data-apv="${u.id}" ${u.approved ? 'checked' : ''} ${u.id === ME.id ? 'disabled' : ''}><i></i></label></td>
-    <td style="text-align:right;white-space:nowrap">${u.username && u.id !== ME.id ? `<button class="btn sm" data-cpw="${u.id}">${ic('edit', 14)} Đổi MK</button> <button class="btn sm" data-rpw="${u.id}" title="Về mật khẩu gốc: ${esc(u.pw0 || DEF_PW)}">${ic('refresh', 14)} Khôi phục gốc</button> ` : ''}${u.id !== ME.id ? `<button class="btn sm danger" data-du="${u.id}">${ic('trash', 14)}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+    <td style="text-align:right;white-space:nowrap">${u.username && u.id !== ME.id ? `<button class="btn sm" data-cpw="${u.id}">${ic('edit', 14)} Đổi MK</button> <button class="btn sm" data-rpw="${u.id}" title="Về mật khẩu gốc: ${esc(u.pw0 || DEF_PW)}">${ic('refresh', 14)} Khôi phục gốc</button> ` : ''}${u.id !== ME.id ? `<button class="btn sm danger" data-du="${u.id}">${ic('trash', 14)}</button>` : ''}</td></tr>`;
+  const table = (arr, head = true) => `<div class="tblwrap"><table class="tbl">${head ? '<thead><tr><th>Họ và tên</th><th>Tài khoản</th><th>Vai trò</th><th>Lớp</th><th>Duyệt</th><th></th></tr></thead>' : ''}<tbody>${arr.map(row).join('')}</tbody></table></div>`;
+  let body;
+  if (r === 'byt') {
+    // Theo giáo viên → lớp → học sinh (bấm để mở/ẩn)
+    const staff = users.filter(u => u.role !== 'student').sort((a, b) => (a.role === 'admin') - (b.role === 'admin') || byName(a, b));
+    const studs = users.filter(u => u.role === 'student');
+    const clsOf = t => classes.filter(c => c.teacherId === t.id).sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }));
+    const clsBlock = c => { const st = studs.filter(u => u.classId === c.id).sort(byName); const pd = st.filter(u => !u.approved).length; const on = USR_OPEN.has('c:' + c.id);
+      return `<div class="ucls"><div class="row" style="align-items:center;gap:10px"><b>Lớp ${esc(c.name)}</b><span class="pill">Khối ${c.grade}</span><span class="pill pri">${st.length} học sinh</span>${pd ? `<span class="pill warn">${pd} chờ duyệt</span>` : ''}<span class="sp"></span><button class="btn sm" data-tog="c:${c.id}">${ic(on ? 'x' : 'users', 14)} ${on ? 'Ẩn danh sách' : 'Hiện danh sách'}</button></div>${on ? (st.length ? `<div style="margin-top:10px">${table(st)}</div>` : '<div class="small muted" style="margin-top:8px">Lớp chưa có học sinh.</div>') : ''}</div>`; };
+    const orphanCls = classes.filter(c => !staff.some(t => t.id === c.teacherId));
+    const noClass = studs.filter(u => !u.classId || !classes.some(c => c.id === u.classId)).sort(byName);
+    body = `<div class="ugrp">${staff.map(t => { const cs = clsOf(t); const n = studs.filter(u => cs.some(c => c.id === u.classId)).length; const on = USR_OPEN.has('t:' + t.id);
+      return `<div class="ucard${on ? ' on' : ''}"><div class="uhead" data-tog="t:${t.id}"><div class="logo" style="width:42px;height:42px;font-style:normal;font-family:inherit;font-size:15px">${esc((t.name.split(' ').pop() || '?')[0])}</div><div style="flex:1;min-width:0"><b>${esc(t.name)}</b> <span class="pill ${t.role === 'admin' ? 'pri' : ''}">${ROLE_NAME[t.role]}</span>${t.approved ? '' : ' <span class="pill warn">Chờ duyệt</span>'}<div class="small muted mono">${esc(t.username || t.email || '')}</div></div><span class="pill">${cs.length} lớp</span><span class="pill pri">${n} học sinh</span><span class="chev">${ic(on ? 'up' : 'down', 18)}</span></div>
+        ${on ? `<div class="ubody"><div style="margin-bottom:10px">${table([t])}</div>${cs.length ? cs.map(clsBlock).join('') : '<div class="small muted">Giáo viên này chưa phụ trách lớp nào (vào mục Lớp học để tạo lớp).</div>'}</div>` : ''}</div>`; }).join('')}
+      ${orphanCls.length ? `<div class="ucard${USR_OPEN.has('t:_') ? ' on' : ''}"><div class="uhead" data-tog="t:_"><div style="flex:1"><b>Lớp chưa có giáo viên phụ trách</b></div><span class="pill">${orphanCls.length} lớp</span><span class="chev">${ic(USR_OPEN.has('t:_') ? 'up' : 'down', 18)}</span></div>${USR_OPEN.has('t:_') ? `<div class="ubody">${orphanCls.map(clsBlock).join('')}</div>` : ''}</div>` : ''}
+      ${noClass.length ? `<div class="ucard${USR_OPEN.has('t:0') ? ' on' : ''}"><div class="uhead" data-tog="t:0"><div style="flex:1"><b>Học sinh chưa xếp lớp</b></div><span class="pill warn">${noClass.length} học sinh</span><span class="chev">${ic(USR_OPEN.has('t:0') ? 'up' : 'down', 18)}</span></div>${USR_OPEN.has('t:0') ? `<div class="ubody">${table(noClass)}</div>` : ''}</div>` : ''}</div>`;
+  } else body = table(list);
+  el.innerHTML = `<div class="pagebar"><div class="tabs">${[['byt', 'Theo giáo viên'], ['', 'Tất cả'], ['admin', 'Quản trị'], ['teacher', 'Giáo viên'], ['student', 'Học sinh']].map(([k, l]) => `<button class="${k === r ? 'on' : ''}" data-go="users" data-p="${P({ r: k })}">${l}${k === 'byt' ? '' : ` (${users.filter(u => !k || u.role === k).length})`}</button>`).join('')}</div><span class="sp"></span><button class="btn pri" id="bNewU">${ic('plus', 16)} Tạo tài khoản</button></div>${body}`;
+  el.querySelectorAll('[data-tog]').forEach(b => b.onclick = e => { if (e.target.closest('select,input,label.tg')) return; const k = b.dataset.tog; USR_OPEN.has(k) ? USR_OPEN.delete(k) : USR_OPEN.add(k); go('users', p); });
   const upd = async (id, f) => { const u = users.find(x => x.id === id); f(u); await Store.put('users', u); toast('Đã cập nhật', 'ok'); };
   el.querySelectorAll('[data-role]').forEach(s => s.onchange = () => upd(s.dataset.role, u => u.role = s.value).then(() => go('users', p)));
   el.querySelectorAll('[data-cl]').forEach(s => s.onchange = () => upd(s.dataset.cl, u => { u.classId = s.value; u.grade = classes.find(c => c.id === s.value)?.grade || ''; }));
