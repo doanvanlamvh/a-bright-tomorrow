@@ -2884,21 +2884,22 @@ VIEWS.bank = async (el, p) => {
   list.sort((a, b) => a.grade - b.grade || TYPES.indexOf(a.type) - TYPES.indexOf(b.type));
   const topics = [...new Set(all.filter(q => (!g || +q.grade === +g) && (!ch || q.chapter === ch)).map(q => q.topic).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
   const sets = [...new Set(all.map(q => q.set).filter(Boolean))];
-  el.innerHTML = `<div class="pagebar"><button class="btn pri" id="bImp">${ic('upload', 16)} Thêm vào kho (Word / PDF)</button><label class="btn acc">${ic('layers', 16)} Nhập gói ngân hàng (.json)<input type="file" id="bPkg" class="hide" accept=".json"></label><button class="btn" id="bExpPkg" title="Xuất các câu đang lọc (kèm hình) thành gói .json để chia sẻ / chuyển sang máy khác">${ic('download', 16)} Xuất gói</button><button class="btn" id="bExp">${ic('download', 16)} Xuất .txt</button>${!all.length ? `<button class="btn acc" id="bSeed">${ic('sparkles', 16)} Nạp ngân hàng mẫu (40 câu)</button>` : ''}<span class="sp"></span><span class="muted small">Tổng: ${all.length} câu · đang lọc ${list.length}</span></div>
+  el.innerHTML = `<div class="pagebar"><button class="btn pri" id="bImp">${ic('upload', 16)} Thêm vào kho (Word / PDF)</button><label class="btn acc">${ic('layers', 16)} Nhập gói ngân hàng (.json)<input type="file" id="bPkg" class="hide" accept=".json"></label><button class="btn" id="bExpPkg" title="Xuất các câu đang lọc (kèm hình) thành gói .json để chia sẻ / chuyển sang máy khác">${ME.role === 'admin' ? '' : ic('lock', 14)}${ic('download', 16)} Xuất gói</button><button class="btn" id="bExp">${ME.role === 'admin' ? '' : ic('lock', 14)}${ic('download', 16)} Xuất .txt</button>${ME.role === 'admin' ? `<button class="btn ghost" data-go="hsg" data-p="${P({ tab: 'packs', scope: 'exp' })}" title="Cấp mã xuất dữ liệu cho giáo viên">${ic('key', 16)} Mã xuất dữ liệu</button>` : ''}${!all.length ? `<button class="btn acc" id="bSeed">${ic('sparkles', 16)} Nạp ngân hàng mẫu (40 câu)</button>` : ''}<span class="sp"></span><span class="muted small">Tổng: ${all.length} câu · đang lọc ${list.length}</span></div>
   <div class="card" style="margin-bottom:16px"><div class="row"><div class="fld"><label>Khối</label><select class="inp" id="fG"><option value="">Tất cả</option>${[6, 7, 8, 9].map(k => `<option ${+g === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div><div class="fld"><label>Dạng</label><select class="inp" id="fT"><option value="">Tất cả</option>${TYPES.map(k => `<option value="${k}" ${t === k ? 'selected' : ''}>${TYPE_LONG[k]}</option>`).join('')}</select></div><div class="fld"><label>Chủ đề</label><select class="inp" id="fTp"><option value="">Tất cả</option>${topics.map(x => `<option ${x === tp ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>${chapters.length ? `<div class="fld" style="flex:2"><label>Chương</label><select class="inp" id="fCh"><option value="">Tất cả</option>${chapters.map(x => `<option ${x === ch ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>` : ''}<div class="fld"><label>Nguồn / tình trạng</label><select class="inp" id="fSt"><option value="">Tất cả</option>${sets.map(x => `<option value="${esc(x)}" ${x === st ? 'selected' : ''}>Bộ: ${esc(x)}</option>`).join('')}<option value="warn" ${st === 'warn' ? 'selected' : ''}>⚠ Cần kiểm tra</option><option value="noexp" ${st === 'noexp' ? 'selected' : ''}>Chưa có lời giải</option><option value="auto" ${st === 'auto' ? 'selected' : ''}>Đáp số trích tự động (nên kiểm tra)</option></select></div><div class="fld"><label>Mức độ</label><select class="inp" id="fLv"><option value="">Tất cả</option>${[['NB', 'Nhận biết'], ['TH', 'Thông hiểu'], ['VD', 'Vận dụng'], ['VDC', 'Vận dụng cao'], ['-', 'Chưa ghi mức độ']].map(([k, l]) => `<option value="${k}" ${lv === k ? 'selected' : ''}>${l} (${all.filter(q => (!g || +q.grade === +g) && (k === '-' ? !q.level : q.level === k)).length})</option>`).join('')}</select></div><div class="fld" style="flex:2"><label>Tìm kiếm</label><input class="inp" id="fS" value="${esc(p.s || '')}" placeholder="Từ khoá trong đề…"></div></div></div>
   <div id="blist">${list.length ? list.slice(0, lim).map((q, i) => cardHTML(q, i + 1, 'view', { showKey: true, showExplain: true, showTopic: true, badge: `${q.hideUntil > Date.now() ? `<span class="pill warn" title="Câu của đề kiểm tra – học sinh chưa thấy trong Kho bài tập">Ẩn với HS tới ${fmtDate(q.hideUntil)}</span>` : ''}<span class="pill">Lớp ${q.grade}</span><button class="btn sm ghost" data-ed="${q.id}" title="Sửa">${ic('edit', 15)}</button><button class="btn sm ghost danger" data-dl="${q.id}" title="Xoá">${ic('trash', 15)}</button>` })).join('') + (list.length > lim ? `<div class="center"><button class="btn" data-go="bank" data-p="${P({ ...p, lim: lim + 30 })}">Xem thêm (${list.length - lim} câu)</button></div>` : '') : emptyBox('layers', 'Không có câu hỏi phù hợp')}</div>`;
   const nav = () => go('bank', { g: $('#fG').value, t: $('#fT').value, ch: $('#fCh') ? $('#fCh').value : '', tp: $('#fTp').value, lv: $('#fLv').value, st: $('#fSt').value, s: $('#fS').value.trim() });
   ['#fG', '#fT', '#fCh', '#fTp', '#fLv', '#fSt'].forEach(s => { if ($(s)) $(s).onchange = nav; }); $('#fS').onkeydown = e => { if (e.key === 'Enter') nav(); };
   if ($('#bSeed')) $('#bSeed').onclick = () => busy($('#bSeed'), async () => { for (const q of seedBank()) await Store.put('bank', { ...q, createdBy: ME.id }); toast('Đã nạp ngân hàng mẫu', 'ok'); go('bank'); });
-  $('#bExp').onclick = () => { const byG = {}; list.forEach(q => (byG[q.grade] = byG[q.grade] || []).push(q)); download('Ngan_hang_cau_hoi.txt', Object.keys(byG).map(k => `===== TOÁN ${k} =====\n` + byG[k].map((q, i) => qToText(q, i + 1)).join('\n')).join('\n\n')); };
+  $('#bExp').onclick = async () => { const L2 = await exportGuard(list); if (!L2) return; const byG = {}; L2.forEach(q => (byG[q.grade] = byG[q.grade] || []).push(q)); download('Ngan_hang_cau_hoi.txt', Object.keys(byG).map(k => `===== TOÁN ${k} =====\n` + byG[k].map((q, i) => qToText(q, i + 1)).join('\n')).join('\n\n')); };
   $('#bImp').onclick = () => importModal(+g || 9);
   $('#bPkg').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) try { await importBankPackage(f); } catch (err) { console.error(err); toast(err.message, 'bad'); } };
   $('#bExpPkg').onclick = e => busy(e.currentTarget, async () => {
     if (!list.length) throw new Error('Không có câu nào trong bộ lọc hiện tại');
-    const ids = new Set(); list.forEach(q => (JSON.stringify(q).match(/img:([\w-]+)/g) || []).forEach(x => ids.add(x.slice(4))));
+    const xl = await exportGuard(list); if (!xl) return;
+    const ids = new Set(); xl.forEach(q => (JSON.stringify(q).match(/img:([\w-]+)/g) || []).forEach(x => ids.add(x.slice(4))));
     const images = {}; for (const id of ids) { const im = await Store.get('images', id); if (im) images[id] = im.data; }
-    const pkg = { format: 'toanthcs-bank', version: 1, name: `Ngân hàng xuất ngày ${new Date().toLocaleDateString('vi-VN')}`, grade: g ? +g : null, count: list.length, questions: list, images };
-    download(`Goi_ngan_hang_${list.length}_cau.json`, JSON.stringify(pkg), 'application/json');
+    const pkg = { format: 'toanthcs-bank', version: 1, name: `Ngân hàng xuất ngày ${new Date().toLocaleDateString('vi-VN')}`, grade: g ? +g : null, count: xl.length, questions: xl, images };
+    download(`Goi_ngan_hang_${xl.length}_cau.json`, JSON.stringify(pkg), 'application/json');
   });
   el.querySelectorAll('[data-dl]').forEach(b => b.onclick = async () => { if (await ask('Xoá câu hỏi này khỏi ngân hàng?', 'Xoá', true)) { await Store.del('bank', b.dataset.dl); toast('Đã xoá', 'ok'); go('bank', p); } });
   el.querySelectorAll('[data-ed]').forEach(b => b.onclick = async () => {
@@ -3078,14 +3079,25 @@ const HSG_DEF_PACKS = [
   { id: 'full', name: 'Gói Toàn bộ', q: -1, ex: -1, days: 365, grades: [6, 7, 8, 9], upload: true, order: 3 }
 ];
 const HSG_UI = { tab: 'q', g: 0 };
-const hsgLim = n => n < 0 ? 'không giới hạn' : n;
-async function hsgPacks() {
-  let a = await Store.all('hsgpacks');
-  if (!a.length && ME.role === 'admin') { await Store.putMany('hsgpacks', HSG_DEF_PACKS); a = clone(HSG_DEF_PACKS); }
-  return (a.length ? a : HSG_DEF_PACKS).sort((x, y) => (x.order || 0) - (y.order || 0));
+// Gói quyền XUẤT dữ liệu ngân hàng (Xuất gói / Xuất .txt) – cấp bằng mã như HSG
+const EXP_DEF_PACKS = [
+  { id: 'e_basic', name: 'Xuất Cơ bản', per: 50, times: 5, days: 365, grades: [6, 7, 8, 9], order: 1 },
+  { id: 'e_adv', name: 'Xuất Nâng cao', per: 300, times: 30, days: 365, grades: [6, 7, 8, 9], order: 2 },
+  { id: 'e_full', name: 'Xuất Toàn bộ', per: -1, times: -1, days: 365, grades: [6, 7, 8, 9], order: 3 }
+];
+const LIC = {
+  hsg: { col: 'hsgpacks', def: HSG_DEF_PACKS, label: 'Khu Toán HSG', f: [['q', 'Số bài tập'], ['ex', 'Số đề']], upload: true, field: 'hsg' },
+  exp: { col: 'expacks', def: EXP_DEF_PACKS, label: 'Xuất dữ liệu ngân hàng', f: [['per', 'Số câu tối đa mỗi lần xuất'], ['times', 'Số lần xuất']], upload: false, field: 'exp' }
+};
+async function licPacks(scope) {
+  const L = LIC[scope]; let a = await Store.all(L.col);
+  if (!a.length && ME.role === 'admin') { await Store.putMany(L.col, L.def); a = clone(L.def); }
+  return (a.length ? a : L.def).sort((x, y) => (x.order || 0) - (y.order || 0));
 }
-function genCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; const r = crypto.getRandomValues(new Uint8Array(8)); const s = [...r].map(x => A[x % A.length]).join(''); return `HSG-${s.slice(0, 4)}-${s.slice(4)}`; }
-const normCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^HSG/, '');
+const hsgLim = n => n < 0 ? 'không giới hạn' : n;
+async function hsgPacks() { return licPacks('hsg'); }
+function genCode(pre = 'HSG') { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; const r = crypto.getRandomValues(new Uint8Array(8)); const s = [...r].map(x => A[x % A.length]).join(''); return `${pre}-${s.slice(0, 4)}-${s.slice(4)}`; }
+const normCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^(HSG|XDL)/, '');
 const codeId = async c => 'c' + (await hashPw('hsgcode:' + normCode(c))).slice(0, 40);
 async function hsgMe() { ME = await Store.get('users', ME.id) || ME; return ME; }
 // Trạng thái quyền HSG của người đang đăng nhập
@@ -3104,6 +3116,7 @@ async function hsgActivate(code) {
   if (ME.hsg && ME.hsg.codeHash === hh) { sessionStorage.setItem('hsg_' + ME.id, hh); return 'session'; }
   const d = await Store.get('hsgcodes', await codeId(c));
   if (!d || d.disabled) throw new Error('Mã không đúng hoặc đã bị khoá');
+  if ((d.scope || 'hsg') !== 'hsg') throw new Error('Đây là mã xuất dữ liệu – hãy nhập ở trang Ngân hàng câu hỏi');
   if (d.role && d.role !== 'any' && d.role !== ME.role) throw new Error(`Mã này dành cho ${ROLE_NAME[d.role]}`);
   if (d.expires && Date.now() > d.expires) throw new Error('Mã đã hết hạn sử dụng');
   const used = d.used || [];
@@ -3153,8 +3166,8 @@ VIEWS.hsg = async (el, p) => {
         return `<div class="hsgit ${own ? '' : 'locked'}"><div class="hn">${tab === 'q' ? ic('book', 18) : ic('clipboard', 18)}</div><div style="flex:1;min-width:0"><b>${esc(x.title)}</b><div class="small muted">Lớp ${x.grade}${x.topic ? ' · ' + esc(x.topic) : ''}${tab === 'exam' ? ` · ${x.n || 0} câu${x.time ? ` · ${x.time} phút` : ''}` : ''}</div></div>
         ${own ? `<button class="btn sm pri" data-hv="${x.id}">${ic('eye', 15)} Xem</button>` : `<button class="btn sm" data-ho="${x.id}" ${left > 0 ? '' : 'disabled'}>${ic('key', 15)} Mở (dùng 1 lượt)</button>`}
         ${canUp && (A.admin || x.createdBy === ME.id) ? `<button class="btn sm ghost danger" data-hd="${x.id}" title="Xoá">${ic('trash', 15)}</button>` : ''}</div>`; }).join('')}</div>` : emptyBox(tab === 'q' ? 'book' : 'clipboard', 'Chưa có nội dung', canUp ? 'Bấm “Thêm bài / đề HSG” để đưa lên.' : 'Nội dung sẽ được cập nhật sớm.'));
-  } else if (tab === 'packs') body = await hsgPacksHTML(packs);
-  else if (tab === 'members') body = await hsgMembersHTML(packs);
+  } else if (tab === 'packs') { const sc = p.scope === 'exp' ? 'exp' : 'hsg'; body = `<div class="tabs" style="margin-bottom:14px">${Object.entries(LIC).map(([k, v]) => `<button class="${k === sc ? 'on' : ''}" data-go="hsg" data-p="${P({ tab: 'packs', scope: k })}">${ic(k === 'hsg' ? 'trophy' : 'download', 15)} ${v.label}</button>`).join('')}</div>` + await hsgPacksHTML(sc === 'hsg' ? packs : await licPacks('exp'), sc); }
+  else if (tab === 'members') body = await hsgMembersHTML(packs) + `<h3 style="margin:22px 0 10px">${ic('download')} Quyền xuất dữ liệu ngân hàng</h3>` + await expMembersHTML(await licPacks('exp'));
   el.innerHTML = head + tabsH + body;
   $('#hLock') && ($('#hLock').onclick = () => { sessionStorage.removeItem('hsg_' + ME.id); go('hsg'); });
   $('#hAdd') && ($('#hAdd').onclick = () => hsgUpload(tab === 'exam' ? 'exam' : 'q', g));
@@ -3167,7 +3180,7 @@ VIEWS.hsg = async (el, p) => {
     await Store.put('users', { ...ME, hsg: { ...ME.hsg, opened: [...op] } }); await hsgMe(); await go('hsg', p); hsgView(x.id);
   });
   el.querySelectorAll('[data-hd]').forEach(b => b.onclick = async () => { if (!await ask('Xoá nội dung này khỏi khu HSG?', 'Xoá', true)) return; await Store.del('hsg', b.dataset.hd); await Store.del('hsgidx', b.dataset.hd); go('hsg', p); });
-  if (tab === 'packs') hsgPacksBind(el, packs, p);
+  if (tab === 'packs') { const sc = p.scope === 'exp' ? 'exp' : 'hsg'; hsgPacksBind(el, sc === 'hsg' ? packs : await licPacks('exp'), p, sc); }
   if (tab === 'members') hsgMembersBind(el, p);
 };
 async function hsgView(id) {
@@ -3179,6 +3192,47 @@ async function hsgView(id) {
     <div class="small muted" style="margin:4px 0 12px">Lớp ${d.grade}${d.topic ? ' · ' + esc(d.topic) : ''}${d.kind === 'exam' ? ` · ${d.questions.length} câu${d.time ? ` · ${d.time} phút` : ''}` : ''}</div>
     <div class="hsgbody">${d.questions.map((q, i) => cardHTML(q, i + 1, 'view', { showKey: false, showExplain: true, showTopic: false })).join('')}</div>`, { wide: true });
   m.querySelector('#hTry') && (m.querySelector('#hTry').onclick = () => { m.remove(); openExam({ id: 'hsg_' + d.id + '_' + uid(), title: d.title, grade: d.grade, kind: 'adhoc', questions: d.questions, settings: { ...clone(DEF_SET), duration: d.time || 0, attempts: 0 } }, { adhoc: true }); });
+}
+// ---- Quyền xuất dữ liệu ngân hàng: admin không cần mã; GV phải có mã XDL (gói) và nhập lại mỗi phiên ----
+async function expActivate(code) {
+  const c = normCode(code); if (c.length < 8) throw new Error('Mã không hợp lệ'); const hh = await hashPw('hsgcode:' + c);
+  await hsgMe();
+  if (ME.exp && ME.exp.codeHash === hh) { sessionStorage.setItem('exp_' + ME.id, hh); return; }
+  const d = await Store.get('hsgcodes', await codeId(c));
+  if (!d || d.disabled) throw new Error('Mã không đúng hoặc đã bị khoá');
+  if (d.scope !== 'exp') throw new Error('Đây không phải mã xuất dữ liệu');
+  if (d.role && d.role !== 'any' && d.role !== ME.role) throw new Error(`Mã này dành cho ${ROLE_NAME[d.role]}`);
+  if (d.expires && Date.now() > d.expires) throw new Error('Mã đã hết hạn sử dụng');
+  const used = d.used || []; if (!used.some(u => u.uid === ME.id) && used.length >= (d.maxUses || 1)) throw new Error('Mã đã được sử dụng hết lượt');
+  if (!used.some(u => u.uid === ME.id)) used.push({ uid: ME.id, name: ME.name, at: Date.now() });
+  await Store.put('hsgcodes', { ...d, used });
+  const pk = (await licPacks('exp')).find(k => k.id === d.packId) || {};
+  await Store.put('users', { ...ME, exp: { packId: d.packId, codeHash: hh, codeTail: c.slice(-4), until: pk.days ? Date.now() + pk.days * 86400000 : 0, times: 0, count: 0, activatedAt: Date.now() } });
+  await hsgMe(); sessionStorage.setItem('exp_' + ME.id, hh);
+}
+// Trả về danh sách câu được phép xuất (đã cắt theo gói) hoặc null nếu không được phép
+async function exportGuard(list) {
+  if (ME.role === 'admin') return list;
+  await hsgMe(); const packs = await licPacks('exp'); const e = ME.exp; const pk = e && packs.find(k => k.id === e.packId);
+  const valid = pk && !(e.until && Date.now() > e.until);
+  if (!valid || sessionStorage.getItem('exp_' + ME.id) !== e.codeHash) {
+    const ok = await new Promise(res => {
+      const m = modal(`<h3>${ic('lock', 20)} Xuất dữ liệu cần mã cấp quyền</h3><p class="small">${valid ? `Bạn đang có <b>${esc(pk.name)}</b>. Vì bảo mật, mỗi lần đăng nhập cần nhập lại mã xuất dữ liệu của bạn (…${esc(e.codeTail || '')}).` : (e && pk ? `Gói ${esc(pk.name)} đã hết hạn. ` : '') + 'Chức năng <b>Xuất gói / Xuất .txt</b> chỉ dành cho người được quản trị viên cấp mã <b>XDL-…</b> theo gói.'}</p>
+        <div class="row" style="gap:8px"><input id="xC" class="inp mono" style="max-width:240px;text-transform:uppercase;letter-spacing:2px" placeholder="XDL-XXXX-XXXX" autocomplete="off"><button class="btn pri" id="xGo">${ic('key', 15)} Xác nhận</button></div>
+        <div class="mact"><button class="btn" data-close>Đóng</button></div>`, { sticky: true });
+      m.querySelector('[data-close]').addEventListener('click', () => res(false));
+      const f = () => busy(m.querySelector('#xGo'), async () => { await expActivate(m.querySelector('#xC').value); m.remove(); res(true); });
+      m.querySelector('#xGo').onclick = f; m.querySelector('#xC').onkeydown = ev => { if (ev.key === 'Enter') f(); };
+    });
+    if (!ok) return null; return exportGuard(list);
+  }
+  if (pk.times >= 0 && (e.times || 0) >= pk.times) { toast(`Bạn đã dùng hết ${pk.times} lần xuất của ${pk.name}`, 'bad'); return null; }
+  let out = list.filter(q => (pk.grades || [6, 7, 8, 9]).includes(+q.grade));
+  if (out.length < list.length) toast(`Gói của bạn chỉ được xuất khối ${(pk.grades || []).join(', ')} – đã bỏ ${list.length - out.length} câu`, '');
+  if (pk.per >= 0 && out.length > pk.per) { if (!await ask(`Gói <b>${esc(pk.name)}</b> chỉ cho xuất tối đa <b>${pk.per}</b> câu mỗi lần. Xuất ${pk.per} câu đầu của bộ lọc hiện tại?`, 'Xuất')) return null; out = out.slice(0, pk.per); }
+  if (!out.length) { toast('Không có câu nào được phép xuất', 'bad'); return null; }
+  await Store.put('users', { ...ME, exp: { ...e, times: (e.times || 0) + 1, count: (e.count || 0) + out.length, lastAt: Date.now() } }); await hsgMe();
+  return out;
 }
 // Nhập gói HSG đã đóng sẵn (.json: đề + hình + đáp án + lời giải)
 function hsgImportPack() {
@@ -3249,14 +3303,14 @@ function hsgUpload(kind0, g0) {
     m.remove(); toast(`Đã lưu ${kind === 'exam' ? '1 đề' : docs.length + ' bài tập'} vào khu HSG`, 'ok'); go('hsg', { tab: kind, g: grade });
   });
 }
-async function hsgPacksHTML(packs) {
-  const codes = await Store.all('hsgcodes');
-  const pkRow = k => `<tr><td><input class="inp" data-pn="${k.id}" value="${esc(k.name)}"></td><td><input class="inp" type="number" style="width:90px" data-pq="${k.id}" value="${k.q}"></td><td><input class="inp" type="number" style="width:90px" data-pe="${k.id}" value="${k.ex}"></td><td><input class="inp" type="number" style="width:90px" data-pd="${k.id}" value="${k.days || 0}"></td><td>${[6, 7, 8, 9].map(g => `<label class="small" style="margin-right:6px"><input type="checkbox" data-pg="${k.id}" value="${g}" ${(k.grades || []).includes(g) ? 'checked' : ''}> ${g}</label>`).join('')}</td><td><label class="tg"><input type="checkbox" data-pu="${k.id}" ${k.upload ? 'checked' : ''}><i></i></label></td><td>${codes.filter(c => c.packId === k.id).length}</td><td><button class="btn sm ghost danger" data-pdel="${k.id}">${ic('trash', 14)}</button></td></tr>`;
+async function hsgPacksHTML(packs, scope = 'hsg') {
+  const L = LIC[scope]; const codes = (await Store.all('hsgcodes')).filter(c => (c.scope || 'hsg') === scope);
+  const pkRow = k => `<tr><td><input class="inp" data-pn="${k.id}" value="${esc(k.name)}"></td><td><input class="inp" type="number" style="width:90px" data-pq="${k.id}" value="${k[L.f[0][0]]}"></td><td><input class="inp" type="number" style="width:90px" data-pe="${k.id}" value="${k[L.f[1][0]]}"></td><td><input class="inp" type="number" style="width:90px" data-pd="${k.id}" value="${k.days || 0}"></td><td>${[6, 7, 8, 9].map(g => `<label class="small" style="margin-right:6px"><input type="checkbox" data-pg="${k.id}" value="${g}" ${(k.grades || []).includes(g) ? 'checked' : ''}> ${g}</label>`).join('')}</td>${L.upload ? `<td><label class="tg"><input type="checkbox" data-pu="${k.id}" ${k.upload ? 'checked' : ''}><i></i></label></td>` : ''}<td>${codes.filter(c => c.packId === k.id).length}</td><td><button class="btn sm ghost danger" data-pdel="${k.id}">${ic('trash', 14)}</button></td></tr>`;
   const st = c => c.disabled ? '<span class="pill bad">Đã khoá</span>' : c.expires && Date.now() > c.expires ? '<span class="pill warn">Hết hạn</span>' : (c.used || []).length >= (c.maxUses || 1) ? '<span class="pill ok">Đã dùng</span>' : '<span class="pill pri">Chưa dùng</span>';
-  return `<div class="card"><h3>${ic('layers')} Các gói HSG</h3><p class="small muted">Số bài / số đề: nhập <b>-1</b> = không giới hạn. "Ngày" = thời hạn kể từ khi kích hoạt (0 = vĩnh viễn). "Được đưa nội dung" cho phép GV có gói này đăng bài/đề HSG.</p>
-    <div class="tblwrap"><table class="tbl"><thead><tr><th>Tên gói</th><th>Số bài tập</th><th>Số đề</th><th>Ngày</th><th>Khối</th><th>Được đưa nội dung</th><th>Mã</th><th></th></tr></thead><tbody>${packs.map(pkRow).join('')}</tbody></table></div>
+  return `<div class="card"><h3>${ic('layers')} Các gói – ${L.label}</h3><p class="small muted">${L.f.map(x => x[1]).join(' / ')}: nhập <b>-1</b> = không giới hạn. "Ngày" = thời hạn kể từ khi kích hoạt (0 = vĩnh viễn).${scope === 'hsg' ? ' "Được đưa nội dung" cho phép GV có gói này đăng bài/đề HSG.' : ' "Khối" = chỉ được xuất câu hỏi của các khối này.'}</p>
+    <div class="tblwrap"><table class="tbl"><thead><tr><th>Tên gói</th><th>${L.f[0][1]}</th><th>${L.f[1][1]}</th><th>Ngày</th><th>Khối</th>${L.upload ? '<th>Được đưa nội dung</th>' : ''}<th>Mã</th><th></th></tr></thead><tbody>${packs.map(pkRow).join('')}</tbody></table></div>
     <div class="row" style="margin-top:10px"><button class="btn" id="pAdd">${ic('plus', 15)} Thêm gói</button><span class="sp"></span><button class="btn pri" id="pSave">${ic('check', 15)} Lưu các gói</button></div></div>
-    <div class="card"><h3>${ic('key')} Tạo mã kích hoạt</h3><div class="row">
+    <div class="card"><h3>${ic('key')} Tạo mã – ${L.label}</h3><div class="row">
       <div class="fld" style="max-width:200px"><label>Gói</label><select id="cP" class="inp">${packs.map(k => `<option value="${k.id}">${esc(k.name)}</option>`).join('')}</select></div>
       <div class="fld" style="max-width:150px"><label>Dành cho</label><select id="cR" class="inp"><option value="student">Học sinh</option><option value="teacher">Giáo viên</option><option value="any">Ai cũng được</option></select></div>
       <div class="fld" style="max-width:110px"><label>Số mã</label><input id="cN" class="inp" type="number" value="10" min="1" max="500"></div>
@@ -3265,26 +3319,27 @@ async function hsgPacksHTML(packs) {
       <div class="fld"><label>Ghi chú (tên lớp, người nhận…)</label><input id="cNote" class="inp"></div></div>
       <button class="btn pri" id="cGen">${ic('key', 15)} Tạo mã</button>
       <p class="small muted" style="margin-top:8px">Vì bảo mật, máy chủ chỉ lưu dạng mã hoá của mã. <b>Danh sách mã chỉ hiện một lần ngay sau khi tạo</b> – hãy tải về hoặc sao chép để phát cho từng người.</p></div>
-    <div class="card"><h3>${ic('file')} Mã đã tạo (${codes.length})</h3>${codes.length ? `<div class="tblwrap" style="max-height:420px;overflow:auto"><table class="tbl"><thead><tr><th>Mã</th><th>Gói</th><th>Dành cho</th><th>Ghi chú</th><th>Người dùng</th><th>Trạng thái</th><th></th></tr></thead><tbody>${codes.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).map(c => `<tr><td class="mono">HSG-…${esc(c.tail || '')}</td><td>${esc(packs.find(k => k.id === c.packId)?.name || c.packId)}</td><td>${c.role === 'any' ? 'Tất cả' : ROLE_NAME[c.role]}</td><td class="small">${esc(c.note || '')}</td><td class="small">${(c.used || []).map(u => esc(u.name)).join(', ') || '—'}</td><td>${st(c)}</td><td style="white-space:nowrap"><button class="btn sm" data-cdis="${c.id}">${c.disabled ? 'Mở khoá' : 'Khoá'}</button> <button class="btn sm ghost danger" data-cdel="${c.id}">${ic('trash', 14)}</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">Chưa có mã nào.</p>'}</div>`;
+    <div class="card"><h3>${ic('file')} Mã đã tạo (${codes.length})</h3>${codes.length ? `<div class="tblwrap" style="max-height:420px;overflow:auto"><table class="tbl"><thead><tr><th>Mã</th><th>Gói</th><th>Dành cho</th><th>Ghi chú</th><th>Người dùng</th><th>Trạng thái</th><th></th></tr></thead><tbody>${codes.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).map(c => `<tr><td class="mono">${scope === 'exp' ? 'XDL' : 'HSG'}-…${esc(c.tail || '')}</td><td>${esc(packs.find(k => k.id === c.packId)?.name || c.packId)}</td><td>${c.role === 'any' ? 'Tất cả' : ROLE_NAME[c.role]}</td><td class="small">${esc(c.note || '')}</td><td class="small">${(c.used || []).map(u => esc(u.name)).join(', ') || '—'}</td><td>${st(c)}</td><td style="white-space:nowrap"><button class="btn sm" data-cdis="${c.id}">${c.disabled ? 'Mở khoá' : 'Khoá'}</button> <button class="btn sm ghost danger" data-cdel="${c.id}">${ic('trash', 14)}</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">Chưa có mã nào.</p>'}</div>`;
 }
-function hsgPacksBind(el, packs, p) {
+function hsgPacksBind(el, packs, p, scope = 'hsg') {
+  const L = LIC[scope]; const [f1, f2] = [L.f[0][0], L.f[1][0]];
   const val = (a, id) => el.querySelector(`[${a}="${id}"]`);
-  $('#pAdd').onclick = async () => { const id = 'p' + uid(); await Store.put('hsgpacks', { id, name: 'Gói mới', q: 5, ex: 2, days: 365, grades: [6, 7, 8, 9], upload: false, order: packs.length + 1 }); go('hsg', p); };
+  $('#pAdd').onclick = async () => { const id = 'p' + uid(); await Store.put(L.col, { id, name: 'Gói mới', [f1]: 5, [f2]: 2, days: 365, grades: [6, 7, 8, 9], upload: false, order: packs.length + 1 }); go('hsg', p); };
   $('#pSave').onclick = () => busy($('#pSave'), async () => {
-    await Store.putMany('hsgpacks', packs.map(k => ({ ...k, name: val('data-pn', k.id).value.trim() || k.name, q: +val('data-pq', k.id).value, ex: +val('data-pe', k.id).value, days: +val('data-pd', k.id).value || 0, upload: val('data-pu', k.id).checked, grades: [...el.querySelectorAll(`[data-pg="${k.id}"]`)].filter(i => i.checked).map(i => +i.value) })));
+    await Store.putMany(L.col, packs.map(k => ({ ...k, name: val('data-pn', k.id).value.trim() || k.name, [f1]: +val('data-pq', k.id).value, [f2]: +val('data-pe', k.id).value, days: +val('data-pd', k.id).value || 0, upload: L.upload ? val('data-pu', k.id).checked : false, grades: [...el.querySelectorAll(`[data-pg="${k.id}"]`)].filter(i => i.checked).map(i => +i.value) })));
     toast('Đã lưu các gói', 'ok'); go('hsg', p);
   });
-  el.querySelectorAll('[data-pdel]').forEach(b => b.onclick = async () => { if (!await ask('Xoá gói này? Người đang dùng gói sẽ mất quyền.', 'Xoá', true)) return; await Store.del('hsgpacks', b.dataset.pdel); go('hsg', p); });
+  el.querySelectorAll('[data-pdel]').forEach(b => b.onclick = async () => { if (!await ask('Xoá gói này? Người đang dùng gói sẽ mất quyền.', 'Xoá', true)) return; await Store.del(L.col, b.dataset.pdel); go('hsg', p); });
   $('#cGen').onclick = () => busy($('#cGen'), async () => {
     const n = Math.min(500, Math.max(1, +$('#cN').value || 1)); const packId = $('#cP').value, role = $('#cR').value, maxUses = Math.max(1, +$('#cU').value || 1), note = $('#cNote').value.trim();
     const ex = $('#cE').value ? new Date($('#cE').value + 'T23:59:59').getTime() : 0;
     const list = [], docs = [];
-    for (let i = 0; i < n; i++) { const c = genCode(); list.push(c); docs.push({ id: await codeId(c), tail: normCode(c).slice(-4), packId, role, maxUses, expires: ex, note, used: [], createdAt: Date.now(), createdBy: ME.id }); }
+    for (let i = 0; i < n; i++) { const c = genCode(scope === 'exp' ? 'XDL' : 'HSG'); list.push(c); docs.push({ id: await codeId(c), scope, tail: normCode(c).slice(-4), packId, role, maxUses, expires: ex, note, used: [], createdAt: Date.now(), createdBy: ME.id }); }
     await Store.putMany('hsgcodes', docs);
     const pn = packs.find(k => k.id === packId)?.name || packId; const csv = '﻿STT,Mã kích hoạt,Gói,Dành cho,Ghi chú\n' + list.map((c, i) => `${i + 1},${c},${pn},${role === 'any' ? 'Tất cả' : ROLE_NAME[role]},"${note.replace(/"/g, '""')}"`).join('\n');
     const mm = modal(`<h3>${ic('key', 20)} Đã tạo ${n} mã – ${esc(pn)}</h3><p class="small" style="color:var(--bad)"><b>Lưu lại ngay:</b> sau khi đóng, mã sẽ không hiển thị lại.</p><textarea class="inp mono" style="min-height:220px" readonly>${list.join('\n')}</textarea><div class="mact"><button class="btn" id="cCopy">${ic('copy', 15)} Sao chép</button><button class="btn" id="cCsv">${ic('download', 15)} Tải Excel (.csv)</button><button class="btn pri" data-close>Đã lưu, đóng</button></div>`, { sticky: true });
     mm.querySelector('#cCopy').onclick = () => { navigator.clipboard.writeText(list.join('\n')); toast('Đã sao chép', 'ok'); };
-    mm.querySelector('#cCsv').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `ma-HSG-${pn}-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); };
+    mm.querySelector('#cCsv').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `ma-${scope === 'exp' ? 'XUAT' : 'HSG'}-${pn}-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); };
     mm.querySelector('[data-close]').addEventListener('click', () => go('hsg', p));
   });
   el.querySelectorAll('[data-cdis]').forEach(b => b.onclick = async () => { const c = await Store.get('hsgcodes', b.dataset.cdis); await Store.put('hsgcodes', { ...c, disabled: !c.disabled }); go('hsg', p); });
@@ -3296,7 +3351,13 @@ async function hsgMembersHTML(packs) {
   return us.length ? `<div class="tblwrap"><table class="tbl"><thead><tr><th>Họ tên</th><th>Vai trò</th><th>Gói</th><th>Đã mở</th><th>Hạn dùng</th><th>Mã</th><th></th></tr></thead><tbody>${us.map(u => { const op = u.hsg.opened || []; const exp = u.hsg.until && Date.now() > u.hsg.until;
     return `<tr><td><b>${esc(u.name)}</b><div class="small muted mono">${esc(u.username || u.email || '')}</div></td><td>${ROLE_NAME[u.role]}</td><td><select class="inp" style="padding:6px 8px" data-mp="${u.id}">${packs.map(k => `<option value="${k.id}" ${k.id === u.hsg.packId ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</select></td><td class="small">${idx.filter(x => x.kind === 'q' && op.includes(x.id)).length} bài · ${idx.filter(x => x.kind === 'exam' && op.includes(x.id)).length} đề</td><td class="small">${u.hsg.until ? `<span style="color:${exp ? 'var(--bad)' : 'inherit'}">${fmtDate(u.hsg.until)}</span>` : 'Vĩnh viễn'}</td><td class="mono small">…${esc(u.hsg.codeTail || '')}</td><td style="white-space:nowrap"><button class="btn sm" data-mx="${u.id}">+365 ngày</button> <button class="btn sm" data-mr="${u.id}" title="Xoá các bài/đề đã mở để dùng lại lượt">Trả lượt</button> <button class="btn sm danger" data-mv="${u.id}">Thu hồi</button></td></tr>`; }).join('')}</tbody></table></div>` : emptyBox('users', 'Chưa có ai kích hoạt gói HSG');
 }
+async function expMembersHTML(packs) {
+  const us = (await Store.all('users')).filter(u => u.exp && u.exp.packId);
+  return us.length ? `<div class="tblwrap"><table class="tbl"><thead><tr><th>Họ tên</th><th>Vai trò</th><th>Gói</th><th>Đã xuất</th><th>Hạn dùng</th><th></th></tr></thead><tbody>${us.map(u => `<tr><td><b>${esc(u.name)}</b></td><td>${ROLE_NAME[u.role]}</td><td>${esc(packs.find(k => k.id === u.exp.packId)?.name || u.exp.packId)}</td><td class="small">${u.exp.times || 0} lần · ${u.exp.count || 0} câu</td><td class="small">${u.exp.until ? fmtDate(u.exp.until) : 'Vĩnh viễn'}</td><td><button class="btn sm" data-er="${u.id}">Trả lượt</button> <button class="btn sm danger" data-ev="${u.id}">Thu hồi</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">Chưa ai được cấp quyền xuất dữ liệu.</p>';
+}
 function hsgMembersBind(el, p) {
+  el.querySelectorAll('[data-er]').forEach(b => b.onclick = async () => { const u = await Store.get('users', b.dataset.er); await Store.put('users', { ...u, exp: { ...u.exp, times: 0, count: 0 } }); toast('Đã trả lượt', 'ok'); go('hsg', p); });
+  el.querySelectorAll('[data-ev]').forEach(b => b.onclick = async () => { if (!await ask('Thu hồi quyền xuất dữ liệu của người này?', 'Thu hồi', true)) return; const u = await Store.get('users', b.dataset.ev); const n = { ...u }; delete n.exp; await Store.put('users', n); go('hsg', p); });
   const upd = async (id, f) => { const u = await Store.get('users', id); await Store.put('users', f(u)); toast('Đã cập nhật', 'ok'); go('hsg', p); };
   el.querySelectorAll('[data-mp]').forEach(s => s.onchange = () => upd(s.dataset.mp, u => ({ ...u, hsg: { ...u.hsg, packId: s.value } })));
   el.querySelectorAll('[data-mx]').forEach(b => b.onclick = () => upd(b.dataset.mx, u => ({ ...u, hsg: { ...u.hsg, until: Math.max(Date.now(), u.hsg.until || Date.now()) + 365 * 86400000 } })));
