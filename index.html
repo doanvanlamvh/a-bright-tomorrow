@@ -9,8 +9,7 @@
   TOÁN THCS ONLINE – Web giao bài tập & kiểm tra trực tuyến (lớp 6–9)
   ---------------------------------------------------------------------
   • Chạy ngay: mở file này bằng trình duyệt → CHẾ ĐỘ DÙNG THỬ (dữ liệu
-    lưu trong trình duyệt của máy đó). Tài khoản mẫu: admin / gv / hs1
-    (mật khẩu 123456).
+    lưu trong trình duyệt của máy đó).
   • Chạy thật nhiều máy: điền cấu hình Firebase vào APP.firebase bên dưới
     (Authentication: bật Google + Email/Password; tạo Firestore Database),
     rồi deploy lên Firebase Hosting. Email trong APP.adminEmails (hoặc
@@ -1619,7 +1618,6 @@ function vLogin(msg) {
     <h2 id="lgTitle">Đăng nhập</h2><p class="muted" style="margin:0 0 20px">Dành cho học sinh, giáo viên và quản trị.</p>
     ${msg ? `<div class="warnbox" style="margin-bottom:14px">${msg}</div>` : ''}
     <div id="lgBox"></div>
-    ${fb ? '' : `<div class="demo"><b>Chế độ dùng thử</b> – dữ liệu lưu trên trình duyệt này.<br>Tài khoản mẫu: <b>admin</b> · <b>gv</b> · <b>hs1</b> (lớp 9A) · mật khẩu <b>123456</b></div>`}
     <div class="foot">${APP.school ? esc(APP.school) + ' · ' : ''}Tác giả: ${esc(APP.author)}</div>
   </div></div></div>`;
   fb ? fbLoginBox() : localLoginBox();
@@ -1639,7 +1637,7 @@ async function loginByUsername(u, p) {
 }
 function bindUserPass() {
   const doLogin = () => busy($('#bLogin'), () => loginByUsername($('#lu').value.trim().toLowerCase(), $('#lp').value));
-  $('#bLogin').onclick = doLogin; $('#lp').onkeydown = e => e.key === 'Enter' && doLogin(); $('#lu').focus();
+  $('#bLogin').onclick = doLogin; $('#lp').onkeydown = e => { if (e.key === 'Enter') doLogin(); }; $('#lu').focus();
 }
 function localLoginBox() {
   $('#lgBox').innerHTML = userPassForm() + `<p class="center small" style="margin-top:14px">Chưa có tài khoản? <a href="#" id="toReg">Đăng ký</a></p>`;
@@ -1733,6 +1731,7 @@ function navItems() {
 const TITLES = { home: 'Trang chủ', practice: 'Lấy bài tập', tests: 'Làm bài kiểm tra', myresults: 'Kết quả của tôi', account: 'Tài khoản', dash: 'Tổng quan', exams: 'Đề kiểm tra', examEdit: 'Soạn đề', examResults: 'Kết quả bài kiểm tra', result: 'Kết quả bài làm', bank: 'Ngân hàng câu hỏi', classes: 'Lớp học & Học sinh', users: 'Quản lý người dùng', aisettings: 'Cài đặt AI' };
 const NAV_PARENT = { examEdit: 'exams', examResults: 'exams', result: '' };
 function startApp() {
+  if (ME && ME.role !== 'student') hashPw(DEF_PW).then(h => { if (ME && ME.pass === h) setTimeout(() => { const t = document.createElement('div'); t.className = 'toast bad'; t.textContent = 'Tài khoản của bạn đang dùng mật khẩu mặc định. Hãy đổi mật khẩu ngay ở mục Tài khoản để người khác không đăng nhập được.'; $('#toasts').appendChild(t); setTimeout(() => t.remove(), 9000); }, 1200); }).catch(() => { });
   root().innerHTML = `<div class="shell"><aside class="side" id="side"><div class="brand"><div class="logo">π</div><div><b>${esc(APP.name)}</b><small>${esc(APP.subtitle)}</small></div></div>
     <nav class="nav" id="nav"></nav>
     <div class="me"><div class="av">${esc(initials(ME.name))}</div><div style="min-width:0;flex:1"><div class="nm">${esc(ME.name)}</div><div class="rl">${ROLE_NAME[ME.role]}</div></div><button id="bOut" title="Đăng xuất">${ic('logout')}</button></div></aside>
@@ -2811,7 +2810,7 @@ VIEWS.bank = async (el, p) => {
   <div class="card" style="margin-bottom:16px"><div class="row"><div class="fld"><label>Khối</label><select class="inp" id="fG"><option value="">Tất cả</option>${[6, 7, 8, 9].map(k => `<option ${+g === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div><div class="fld"><label>Dạng</label><select class="inp" id="fT"><option value="">Tất cả</option>${TYPES.map(k => `<option value="${k}" ${t === k ? 'selected' : ''}>${TYPE_LONG[k]}</option>`).join('')}</select></div><div class="fld"><label>Chủ đề</label><select class="inp" id="fTp"><option value="">Tất cả</option>${topics.map(x => `<option ${x === tp ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>${chapters.length ? `<div class="fld" style="flex:2"><label>Chương</label><select class="inp" id="fCh"><option value="">Tất cả</option>${chapters.map(x => `<option ${x === ch ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>` : ''}<div class="fld"><label>Nguồn / tình trạng</label><select class="inp" id="fSt"><option value="">Tất cả</option>${sets.map(x => `<option value="${esc(x)}" ${x === st ? 'selected' : ''}>Bộ: ${esc(x)}</option>`).join('')}<option value="warn" ${st === 'warn' ? 'selected' : ''}>⚠ Cần kiểm tra</option><option value="noexp" ${st === 'noexp' ? 'selected' : ''}>Chưa có lời giải</option><option value="auto" ${st === 'auto' ? 'selected' : ''}>Đáp số trích tự động (nên kiểm tra)</option></select></div><div class="fld"><label>Mức độ</label><select class="inp" id="fLv"><option value="">Tất cả</option>${[['NB', 'Nhận biết'], ['TH', 'Thông hiểu'], ['VD', 'Vận dụng'], ['VDC', 'Vận dụng cao'], ['-', 'Chưa ghi mức độ']].map(([k, l]) => `<option value="${k}" ${lv === k ? 'selected' : ''}>${l} (${all.filter(q => (!g || +q.grade === +g) && (k === '-' ? !q.level : q.level === k)).length})</option>`).join('')}</select></div><div class="fld" style="flex:2"><label>Tìm kiếm</label><input class="inp" id="fS" value="${esc(p.s || '')}" placeholder="Từ khoá trong đề…"></div></div></div>
   <div id="blist">${list.length ? list.slice(0, lim).map((q, i) => cardHTML(q, i + 1, 'view', { showKey: true, showExplain: true, showTopic: true, badge: `<span class="pill">Lớp ${q.grade}</span><button class="btn sm ghost" data-ed="${q.id}" title="Sửa">${ic('edit', 15)}</button><button class="btn sm ghost danger" data-dl="${q.id}" title="Xoá">${ic('trash', 15)}</button>` })).join('') + (list.length > lim ? `<div class="center"><button class="btn" data-go="bank" data-p="${P({ ...p, lim: lim + 30 })}">Xem thêm (${list.length - lim} câu)</button></div>` : '') : emptyBox('layers', 'Không có câu hỏi phù hợp')}</div>`;
   const nav = () => go('bank', { g: $('#fG').value, t: $('#fT').value, ch: $('#fCh') ? $('#fCh').value : '', tp: $('#fTp').value, lv: $('#fLv').value, st: $('#fSt').value, s: $('#fS').value.trim() });
-  ['#fG', '#fT', '#fCh', '#fTp', '#fLv', '#fSt'].forEach(s => { if ($(s)) $(s).onchange = nav; }); $('#fS').onkeydown = e => e.key === 'Enter' && nav();
+  ['#fG', '#fT', '#fCh', '#fTp', '#fLv', '#fSt'].forEach(s => { if ($(s)) $(s).onchange = nav; }); $('#fS').onkeydown = e => { if (e.key === 'Enter') nav(); };
   if ($('#bSeed')) $('#bSeed').onclick = () => busy($('#bSeed'), async () => { for (const q of seedBank()) await Store.put('bank', { ...q, createdBy: ME.id }); toast('Đã nạp ngân hàng mẫu', 'ok'); go('bank'); });
   $('#bExp').onclick = () => { const byG = {}; list.forEach(q => (byG[q.grade] = byG[q.grade] || []).push(q)); download('Ngan_hang_cau_hoi.txt', Object.keys(byG).map(k => `===== TOÁN ${k} =====\n` + byG[k].map((q, i) => qToText(q, i + 1)).join('\n')).join('\n\n')); };
   $('#bImp').onclick = () => importModal(+g || 9);
