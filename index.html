@@ -184,7 +184,7 @@ textarea.inp{resize:vertical}
 .pts{font-size:12px;color:var(--muted);font-weight:600}
 .qc{line-height:1.9;font-size:15.5px}
 .opts{display:grid;gap:8px;margin-top:12px}
-.opts.c4{grid-template-columns:repeat(4,1fr)}.opts.c2{grid-template-columns:repeat(2,1fr)}.opts.c1{grid-template-columns:1fr}
+.opts.c5{grid-template-columns:repeat(5,1fr)}.opts.c4{grid-template-columns:repeat(4,1fr)}.opts.c2{grid-template-columns:repeat(2,1fr)}.opts.c1{grid-template-columns:1fr}
 .opt{display:flex;gap:10px;align-items:baseline;text-align:left;padding:10px 14px;border:1.5px solid var(--line);border-radius:11px;background:#fff;cursor:pointer;transition:.12s;min-width:0;line-height:1.7}
 .opt b{color:var(--pri);flex:none}
 .opt span{min-width:0}
@@ -1600,12 +1600,13 @@ function chooseDocxExam(r, opt = {}) {
    9. HIỂN THỊ CÂU HỎI
    ===================================================================== */
 function plainLen(s) { return String(s).replace(/\\[a-zA-Z]+/g, 'x').replace(/[{}$^_\\ ]/g, '').length; }
-function optCols(opts) { const L = Math.max(0, ...opts.map(plainLen)); return L <= 16 ? 4 : L <= 38 ? 2 : 1; }
+function optCols(opts) { const L = Math.max(0, ...opts.map(plainLen)); if (opts.length === 5 && L <= 12) return 5; return L <= 16 ? 4 : L <= 38 ? 2 : 1; }
 function cardHTML(q, n, mode, c = {}) {
   const a = c.ans, fb = !!c.feedback, key = !!c.showKey;
   const dis = (c.locked || mode === 'view' || mode === 'review') ? 'disabled' : '';
   let body = '';
-  if (q.type === 'mc') {
+  if (q.type === 'mc' && mode === 'view' && !key && q.options.every(o => !String(o).trim())) body = ''; // đề dạng ảnh: phương án nằm trong hình
+  else if (q.type === 'mc') {
     const ord = c.optOrder || q.options.map((_, i) => i);
     body = `<div class="opts c${optCols(q.options)}">${ord.map((oi, di) => {
       const sel = a != null && +a === oi, right = oi === +q.answer; let k = 'opt';
@@ -3141,12 +3142,12 @@ VIEWS.hsg = async (el, p) => {
   const tabs = [['q', 'Bài tập HSG'], ['exam', 'Đề thi HSG']].concat(A.admin ? [['packs', 'Gói & mã kích hoạt'], ['members', 'Người dùng HSG']] : []);
   const head = `<div class="hsghead"><div><div class="small muted">Gói của bạn</div><b style="font-size:18px">${esc(A.pack.name)}</b>${A.h?.until ? `<div class="small muted">Hạn dùng: ${fmtDate(A.h.until)}</div>` : ''}</div>
     <div class="hsgq"><div><b>${A.pack.q < 0 ? '∞' : `${usedQ}/${A.pack.q}`}</b><span>bài tập đã mở</span></div><div><b>${A.pack.ex < 0 ? '∞' : `${usedE}/${A.pack.ex}`}</b><span>đề đã mở</span></div></div>
-    <span class="sp"></span>${canUp ? `<button class="btn pri" id="hAdd">${ic('upload', 16)} Thêm bài / đề HSG</button>` : ''}${A.admin ? '' : `<button class="btn" id="hLock" title="Khoá lại khu HSG trên máy này">${ic('lock', 15)} Khoá</button>`}</div>`;
+    <span class="sp"></span>${canUp ? `<button class="btn" id="hPk">${ic('layers', 16)} Nhập gói HSG (.json)</button><button class="btn pri" id="hAdd">${ic('upload', 16)} Thêm bài / đề HSG</button>` : ''}${A.admin ? '' : `<button class="btn" id="hLock" title="Khoá lại khu HSG trên máy này">${ic('lock', 15)} Khoá</button>`}</div>`;
   const tabsH = `<div class="tabs" style="margin:16px 0">${tabs.map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-go="hsg" data-p="${P({ tab: k, g })}">${l}${k === 'q' || k === 'exam' ? ` (${idx.filter(x => x.kind === k).length})` : ''}</button>`).join('')}</div>`;
   let body = '';
   if (tab === 'q' || tab === 'exam') {
     const left = tab === 'q' ? (A.pack.q < 0 ? Infinity : A.pack.q - usedQ) : (A.pack.ex < 0 ? Infinity : A.pack.ex - usedE);
-    const list = idx.filter(x => x.kind === tab && (!g || +x.grade === g)).sort((a, b) => a.grade - b.grade || String(a.topic).localeCompare(b.topic, 'vi') || (a.seq || 0) - (b.seq || 0) || (a.createdAt || 0) - (b.createdAt || 0));
+    const list = idx.filter(x => x.kind === tab && (!g || +x.grade === g)).sort((a, b) => a.grade - b.grade || String(a.topic).localeCompare(b.topic, 'vi') || (a.seq || 0) - (b.seq || 0) || String(a.title).localeCompare(String(b.title), 'vi', { numeric: true }));
     body = `<div class="row" style="gap:8px;margin-bottom:12px">${[0, 6, 7, 8, 9].filter(k => !k || (A.pack.grades || []).includes(k)).map(k => `<button class="btn sm ${k === g ? 'pri' : ''}" data-go="hsg" data-p="${P({ tab, g: k })}">${k ? 'Lớp ' + k : 'Tất cả'}</button>`).join('')}<span class="sp"></span>${left !== Infinity ? `<span class="pill ${left > 0 ? 'pri' : 'warn'}">Còn ${Math.max(0, left)} lượt mở ${tab === 'q' ? 'bài' : 'đề'}</span>` : ''}</div>`
       + (list.length ? `<div class="hsglist">${list.map(x => { const own = A.admin || left === Infinity || opened.has(x.id);
         return `<div class="hsgit ${own ? '' : 'locked'}"><div class="hn">${tab === 'q' ? ic('book', 18) : ic('clipboard', 18)}</div><div style="flex:1;min-width:0"><b>${esc(x.title)}</b><div class="small muted">Lớp ${x.grade}${x.topic ? ' · ' + esc(x.topic) : ''}${tab === 'exam' ? ` · ${x.n || 0} câu${x.time ? ` · ${x.time} phút` : ''}` : ''}</div></div>
@@ -3157,6 +3158,7 @@ VIEWS.hsg = async (el, p) => {
   el.innerHTML = head + tabsH + body;
   $('#hLock') && ($('#hLock').onclick = () => { sessionStorage.removeItem('hsg_' + ME.id); go('hsg'); });
   $('#hAdd') && ($('#hAdd').onclick = () => hsgUpload(tab === 'exam' ? 'exam' : 'q', g));
+  $('#hPk') && ($('#hPk').onclick = () => hsgImportPack());
   el.querySelectorAll('[data-hv]').forEach(b => b.onclick = () => hsgView(b.dataset.hv));
   el.querySelectorAll('[data-ho]').forEach(b => b.onclick = async () => {
     const x = idx.find(i => i.id === b.dataset.ho);
@@ -3175,8 +3177,37 @@ async function hsgView(id) {
   const d = await Store.get('hsg', id); if (!d) return toast('Không tìm thấy nội dung', 'bad');
   const m = modal(`<div class="row" style="align-items:center"><h3 style="margin:0">${ic(d.kind === 'q' ? 'book' : 'clipboard', 20)} ${esc(d.title)}</h3><span class="sp"></span>${d.kind === 'exam' ? `<button class="btn sm pri" id="hTry">${ic('clock', 15)} Làm thử có tính giờ</button>` : ''}<button class="btn sm" data-close>${ic('x', 15)}</button></div>
     <div class="small muted" style="margin:4px 0 12px">Lớp ${d.grade}${d.topic ? ' · ' + esc(d.topic) : ''}${d.kind === 'exam' ? ` · ${d.questions.length} câu${d.time ? ` · ${d.time} phút` : ''}` : ''}</div>
-    <div class="hsgbody">${d.questions.map((q, i) => cardHTML(q, i + 1, 'view', { showKey: true, showExplain: true, showTopic: false })).join('')}</div>`, { wide: true });
+    <div class="hsgbody">${d.questions.map((q, i) => cardHTML(q, i + 1, 'view', { showKey: false, showExplain: true, showTopic: false })).join('')}</div>`, { wide: true });
   m.querySelector('#hTry') && (m.querySelector('#hTry').onclick = () => { m.remove(); openExam({ id: 'hsg_' + d.id + '_' + uid(), title: d.title, grade: d.grade, kind: 'adhoc', questions: d.questions, settings: { ...clone(DEF_SET), duration: d.time || 0, attempts: 0 } }, { adhoc: true }); });
+}
+// Nhập gói HSG đã đóng sẵn (.json: đề + hình + đáp án + lời giải)
+function hsgImportPack() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json'; inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return; let pk;
+    try { pk = JSON.parse(await f.text()); if (pk.format !== 'toanthcs-hsg' || !Array.isArray(pk.items)) throw 0; } catch (e) { return toast('File không phải gói HSG hợp lệ', 'bad'); }
+    const nq = pk.items.reduce((a, it) => a + it.questions.length, 0);
+    const m = modal(`<h3>${ic('layers', 20)} ${esc(pk.name || 'Gói HSG')}</h3>
+      <p class="small muted">${pk.items.length} đề · ${nq} bài · ${Object.keys(pk.images || {}).length} hình · dành cho lớp ${pk.grade || ''}</p>
+      <div class="small" style="max-height:160px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 12px">${pk.items.map(it => `<div>• ${esc(it.title)} – ${it.questions.length} câu${it.time ? `, ${it.time} phút` : ''}</div>`).join('')}</div>
+      <div style="margin-top:12px;display:grid;gap:6px"><label class="tg"><input type="checkbox" id="pkE" checked><i></i>Nhập thành <b>Đề thi HSG</b> (mỗi năm/đề một mục)</label><label class="tg"><input type="checkbox" id="pkQ" checked><i></i>Tách thêm thành <b>Bài tập HSG</b> lẻ (mỗi câu một bài)</label></div>
+      <div class="progress hide" id="pkB" style="margin-top:12px"><i style="width:0"></i></div><div class="small muted" id="pkM"></div>
+      <div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="pkGo">Nhập vào khu HSG</button></div>`, { sticky: true });
+    m.querySelector('#pkGo').onclick = e => busy(e.currentTarget, async () => {
+      const wantE = m.querySelector('#pkE').checked, wantQ = m.querySelector('#pkQ').checked; if (!wantE && !wantQ) throw new Error('Chọn ít nhất một cách nhập');
+      const bar = m.querySelector('#pkB'), msg = m.querySelector('#pkM'); bar.classList.remove('hide');
+      const ims = Object.entries(pk.images || {});
+      for (let k = 0; k < ims.length; k += 20) { await Store.putMany('images', ims.slice(k, k + 20).map(([id, data]) => ({ id, data }))); ims.slice(k, k + 20).forEach(([id, data]) => IMG_CACHE[id] = data); bar.firstChild.style.width = (80 * Math.min(1, (k + 20) / ims.length)) + '%'; msg.textContent = `Đang lưu hình ${Math.min(k + 20, ims.length)}/${ims.length}…`; }
+      const docs = [], idxs = []; const base = { createdBy: ME.id, createdByName: ME.name, createdAt: Date.now(), pack: pk.name || '' };
+      const slug = t => noAcc(t).toLowerCase().replace(/[^a-z0-9]+/g, '_');
+      for (const it of pk.items) {
+        const grade = +(it.grade || pk.grade || 8), topic = it.topic || '';
+        if (wantE) { const id = 'hp_' + slug(it.title); docs.push({ id, kind: 'exam', title: it.title, time: it.time || 0, grade, topic, questions: it.questions, ...base }); idxs.push({ id, kind: 'exam', title: it.title, time: it.time || 0, n: it.questions.length, grade, topic, ...base }); }
+        if (wantQ) it.questions.forEach((q, i) => { const id = 'hp_' + slug(it.title) + '_' + (i + 1); const t = `${it.title} – Bài ${q.num || i + 1}`; docs.push({ id, kind: 'q', title: t, grade, topic: it.title, questions: [q], seq: i + 1, ...base }); idxs.push({ id, kind: 'q', title: t, grade, topic: it.title, seq: i + 1, ...base }); });
+      }
+      msg.textContent = 'Đang lưu đề và bài…'; await Store.putMany('hsg', docs); await Store.putMany('hsgidx', idxs); bar.firstChild.style.width = '100%';
+      m.remove(); toast(`Đã nhập ${idxs.filter(x => x.kind === 'exam').length} đề và ${idxs.filter(x => x.kind === 'q').length} bài tập vào khu HSG`, 'ok'); go('hsg', { tab: wantE ? 'exam' : 'q', g: +(pk.grade || 0) });
+    });
+  }; inp.click();
 }
 function hsgUpload(kind0, g0) {
   const m = modal(`<h3>${ic('upload', 20)} Thêm nội dung Toán HSG</h3>
