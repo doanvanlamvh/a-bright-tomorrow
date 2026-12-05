@@ -1795,12 +1795,12 @@ async function boot() {
 let ROUTE = { v: '', p: {} };
 function navItems() {
   if (ME.role === 'student') return [['home', 'Trang chủ', 'home'], ['practice', 'Lấy bài tập', 'target'], ['tests', 'Làm bài kiểm tra', 'clipboard'], ['hsg', 'Toán HSG', 'trophy'], ['myresults', 'Kết quả của tôi', 'chart'], ['account', 'Tài khoản', 'user']];
-  const a = [['dash', 'Tổng quan', 'home'], ['exams', 'Đề kiểm tra', 'clipboard'], ['mxprac', 'Ôn luyện ma trận', 'grid'], ['bank', 'Ngân hàng câu hỏi', 'layers'], ['classes', 'Lớp học & Học sinh', 'users'], ['practice', 'Kho bài tập', 'target'], ['hsg', 'Toán HSG', 'trophy']];
+  const a = [['dash', 'Tổng quan', 'home'], ['exams', 'Đề kiểm tra', 'clipboard'], ['mxprac', 'Ôn luyện & đề thi', 'grid'], ['bank', 'Ngân hàng câu hỏi', 'layers'], ['classes', 'Lớp học & Học sinh', 'users'], ['practice', 'Kho bài tập', 'target'], ['hsg', 'Toán HSG', 'trophy']];
   if (ME.role === 'admin') a.push(['users', 'Người dùng', 'shield']);
   a.push(['aisettings', 'Cài đặt AI', 'sparkles'], ['account', 'Tài khoản', 'user']);
   return a;
 }
-const TITLES = { mxprac: 'Ôn luyện theo ma trận & đặc tả', hsg: 'Toán Học sinh giỏi', home: 'Trang chủ', practice: 'Lấy bài tập', tests: 'Làm bài kiểm tra', myresults: 'Kết quả của tôi', account: 'Tài khoản', dash: 'Tổng quan', exams: 'Đề kiểm tra', examEdit: 'Soạn đề', examResults: 'Kết quả bài kiểm tra', result: 'Kết quả bài làm', bank: 'Ngân hàng câu hỏi', classes: 'Lớp học & Học sinh', users: 'Quản lý người dùng', aisettings: 'Cài đặt AI' };
+const TITLES = { mxprac: 'Ôn luyện: ma trận, đặc tả & đề thi', hsg: 'Toán Học sinh giỏi', home: 'Trang chủ', practice: 'Lấy bài tập', tests: 'Làm bài kiểm tra', myresults: 'Kết quả của tôi', account: 'Tài khoản', dash: 'Tổng quan', exams: 'Đề kiểm tra', examEdit: 'Soạn đề', examResults: 'Kết quả bài kiểm tra', result: 'Kết quả bài làm', bank: 'Ngân hàng câu hỏi', classes: 'Lớp học & Học sinh', users: 'Quản lý người dùng', aisettings: 'Cài đặt AI' };
 const NAV_PARENT = { examEdit: 'exams', examResults: 'exams', result: '' };
 function startApp() {
   if (ME && ME.role !== 'student') hashPw(DEF_PW).then(h => { if (ME && ME.pass === h) setTimeout(() => { const t = document.createElement('div'); t.className = 'toast bad'; t.textContent = 'Tài khoản của bạn đang dùng mật khẩu mặc định. Hãy đổi mật khẩu ngay ở mục Tài khoản để người khác không đăng nhập được.'; $('#toasts').appendChild(t); setTimeout(() => t.remove(), 9000); }, 1200); }).catch(() => { });
@@ -1980,9 +1980,9 @@ VIEWS.tests = async (el, p) => {
   const tab = p.tab || 'class';
   const [exams, subs, bank] = [await Store.all('exams'), (await Store.all('submissions')).filter(s => s.userId === ME.id), await Store.all('bank')];
   await loadMyStarts(exams.filter(e => e.kind === 'class' || e.kind === 'public'));
-  const tabs = `<div class="tabs" style="margin-bottom:18px">${[['class', 'Đề giáo viên giao', 'clipboard'], ['series', 'Ôn luyện theo ma trận', 'grid'], ['public', 'Đề luyện sẵn (AI / ngân hàng)', 'book'], ['random', 'Tự tạo đề ngẫu nhiên', 'shuffle']].map(([k, l, i]) => `<button class="${k === tab ? 'on' : ''}" data-go="tests" data-p="${P({ tab: k })}">${ic(i, 16)} ${l}</button>`).join('')}</div>`;
+  const tabs = `<div class="tabs" style="margin-bottom:18px">${[['class', 'Đề giáo viên giao', 'clipboard'], ['series', 'Ôn luyện kiểm tra & thi', 'grid'], ['public', 'Đề luyện sẵn (AI / ngân hàng)', 'book'], ['random', 'Tự tạo đề ngẫu nhiên', 'shuffle']].map(([k, l, i]) => `<button class="${k === tab ? 'on' : ''}" data-go="tests" data-p="${P({ tab: k })}">${ic(i, 16)} ${l}</button>`).join('')}</div>`;
   if (tab === 'class') {
-    const l = exams.filter(e => e.kind === 'class' && !e.seriesId && examVisible(e, ME)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    const l = exams.filter(e => e.kind === 'class' && !e.seriesId && !e.libCat && examVisible(e, ME)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     el.innerHTML = tabs + (l.length ? l.map(e => examRow(e, subs)).join('') : emptyBox('clipboard', 'Chưa có bài kiểm tra nào được giao', 'Khi giáo viên giao bài cho lớp em, đề sẽ hiện ở đây.'));
   } else if (tab === 'series') {
     el.innerHTML = tabs + await stuSeriesHTML(el, exams, subs, p);
@@ -1990,7 +1990,7 @@ VIEWS.tests = async (el, p) => {
     el.querySelectorAll('[data-weak]').forEach(b => b.onclick = () => busy(b, () => stuWeakPractice(b.dataset.weak)));
   } else if (tab === 'public') {
     const g = +(p.grade || ME.grade || 9);
-    const l = exams.filter(e => e.kind === 'public' && !e.seriesId && e.published && +e.grade === g);
+    const l = exams.filter(e => e.kind === 'public' && !e.seriesId && !e.libCat && e.published && +e.grade === g);
     el.innerHTML = tabs + `<div class="chips" style="margin-bottom:14px">${[6, 7, 8, 9].map(k => `<button class="chipb ${k === g ? 'on' : ''}" data-go="tests" data-p="${P({ tab, grade: k })}">Toán ${k}</button>`).join('')}</div>` + (l.length ? l.map(e => examRow(e, subs)).join('') : emptyBox('book', 'Chưa có đề luyện sẵn cho khối này'));
   } else {
     const g = +(ME.grade || 9);
@@ -2365,7 +2365,7 @@ VIEWS.dash = async el => {
 };
 
 VIEWS.exams = async (el, p) => {
-  const f = p.f || 'all'; let exams = (await myExams()).filter(e => !e.seriesId); const subs = await Store.all('submissions'); const classes = await Store.all('classes');
+  const f = p.f || 'all'; let exams = (await myExams()).filter(e => !e.seriesId && !e.libCat); const subs = await Store.all('submissions'); const classes = await Store.all('classes');
   if (f !== 'all') exams = exams.filter(e => e.kind === f);
   el.innerHTML = `<div class="pagebar"><div class="tabs">${[['all', 'Tất cả'], ['class', 'Giao cho lớp'], ['public', 'Đề luyện sẵn']].map(([k, l]) => `<button class="${k === f ? 'on' : ''}" data-go="exams" data-p="${P({ f: k })}">${l}</button>`).join('')}</div><span class="sp"></span><button class="btn pri" data-go="examEdit">${ic('plus', 16)} Tạo đề mới</button></div>
   ${exams.length ? `<div class="elist">${exams.map(e => {
@@ -3033,15 +3033,71 @@ const mxCatOf = x => x.cat || 'tx';
 const mxBucket = (x, g, cat, prov) => +x.grade === +g && mxCatOf(x) === cat && (cat !== 'ts10' || !prov || (x.province || '') === prov);
 const mxCanEdit = m => ME.role === 'admin' || !m.createdBy || m.createdBy === ME.id;
 
+/* ---------- Đề có sẵn (Word/PDF) theo khối – loại đề – tỉnh/thành ---------- */
+const libBucket = (e, g, cat, prov) => e.libCat && +e.grade === +g && e.libCat === cat && (cat !== 'ts10' || !prov || (e.libProv || '') === prov);
+async function mxUploadExam(g, cat, prov, done) {
+  const classes = await myClasses(); let NAME = '';
+  const m = modal(`<h3>${ic('upload', 20)} Đưa đề Word / PDF · ${esc(MXCAT_NAME[cat])} – Toán ${g}${prov ? ' – ' + esc(prov) : ''}</h3>
+    <div class="row"><div class="fld" style="flex:2;min-width:240px"><label>Tên đề</label><input id="uTi" class="inp" placeholder="VD: Đề ${esc(MXCAT_NAME[cat].toLowerCase())} Toán ${g} – năm học 2025–2026"></div><div class="fld" style="max-width:150px"><label>Thời gian (phút)</label><input id="uTm" class="inp" type="number" min="0" value="${MXCAT_TIME[cat]}"></div>
+    <div class="fld"><label>File đề (Word .docx hoặc PDF)</label><input type="file" id="uF" class="inp" accept=".docx,.pdf,.txt"></div></div>
+    <div class="editor" style="margin-top:0"><div><div class="tb"></div><textarea id="uTx" class="inp mono" style="min-height:300px" placeholder="Chọn file Word/PDF ở trên hoặc dán đề theo định dạng: Câu 1. [TN] …"></textarea><div class="row" style="margin-top:8px"><button class="btn sm" id="uAuto">${ic('wand', 15)} Tự nhận công thức</button><button class="btn sm" id="uAI">${ic('sparkles', 15)} AI chuẩn hoá & bổ sung lời giải</button><span class="sp"></span><span class="small muted" id="uCnt"></span></div></div><div class="pv" id="uPv"></div></div>
+    <div class="fld" style="margin-top:10px"><label>Giao cho lớp (có thể để trống – lưu vào thư viện, giao sau)</label><div class="chips" id="uC">${classes.map(c => `<label class="chipb"><input type="checkbox" value="${c.id}"> ${esc(c.name)}</label>`).join('') || '<span class="small muted">Chưa có lớp</span>'}${ME.role === 'admin' ? `<label class="chipb"><input type="checkbox" id="uPub"> Mọi học sinh khối ${g}</label>` : ''}</div></div>
+    <div class="row small"><label>Số lần làm <select id="uA" class="inp" style="display:inline-block;width:auto;padding:4px 8px"><option value="0">Không giới hạn</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label><label><input type="checkbox" id="uSx" checked> Hiện đáp án & lời giải sau khi nộp</label><label><input type="checkbox" id="uSo" checked> Xáo phương án</label><label><input type="checkbox" id="uBk" checked> Đưa câu hỏi vào ngân hàng chung</label></div>
+    <div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="uSave">${ic('check', 16)} Lưu đề</button></div>`, { wide: true, sticky: true });
+  const ta = m.querySelector('#uTx'); const up = () => { const qs = parseQuestions(ta.value); m.querySelector('#uCnt').textContent = `Nhận dạng được ${qs.length} câu`; m.querySelector('#uPv').innerHTML = previewHTML(qs); };
+  attachEditor(ta, up); up();
+  m.querySelector('#uAuto').onclick = () => { ta.value = autoLatex(ta.value); up(); };
+  m.querySelector('#uAI').onclick = e => busy(e.currentTarget, async () => { ta.value = cleanAI(await callAI(convPrompt(true) + '\n\nNỘI DUNG ĐỀ:\n' + ta.value)); up(); });
+  m.querySelector('#uF').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return; e.target.value = '';
+    try {
+      NAME = f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' '); if (!m.querySelector('#uTi').value) m.querySelector('#uTi').value = NAME;
+      if (/\.doc$/i.test(f.name)) throw new Error('File .doc (Word 97–2003): hãy mở bằng Word và lưu thành .docx.');
+      if (/\.pdf$/i.test(f.name)) { ta.value = await pdfToQuestions(f); up(); return; }
+      if (!/\.docx$/i.test(f.name)) { ta.value = await f.text(); up(); return; }
+      toast('Đang đọc file Word…'); const r = await readWord(f);
+      const pick = await chooseDocxExam(r, { bank: true }); if (!pick) return;
+      ta.value = pick.raw || (pick.all ? r.exams.map(x => x.text).join('\n\n') : pick.exam.text); up();
+    } catch (err) { console.error(err); toast('Lỗi đọc file: ' + err.message, 'bad'); }
+  };
+  m.querySelector('#uSave').onclick = e => busy(e.currentTarget, async () => {
+    const qs = parseQuestions(ta.value); if (!qs.length) throw new Error('Chưa nhận dạng được câu hỏi nào – hãy chọn file đề hoặc dán nội dung.');
+    const title = m.querySelector('#uTi').value.trim() || `${MXCAT_NAME[cat]} – Toán ${g}${prov ? ' – ' + prov : ''}`;
+    const cls = [...m.querySelectorAll('#uC input[value]:checked')].map(x => x.value); const pub = !!m.querySelector('#uPub')?.checked; const sx = m.querySelector('#uSx').checked;
+    const settings = { ...clone(DEF_SET), duration: +m.querySelector('#uTm').value || 0, attempts: +m.querySelector('#uA').value, shuffleOpt: m.querySelector('#uSo').checked, showAnswer: sx, showExplain: sx, instant: false, release: 'now', lateMin: 0, start: '', end: '' };
+    const id = uid();
+    await Store.put('exams', { id, title, grade: +g, kind: pub ? 'public' : 'class', source: 'upload', libCat: cat, libProv: prov || '', fileName: NAME, desc: `${MXCAT_NAME[cat]}${prov ? ' – ' + prov : ''}`, questions: qs, src: ta.value, settings, classes: cls, published: true, createdBy: ME.id, createdByName: ME.name, createdAt: Date.now() });
+    let bk = ''; if (m.querySelector('#uBk').checked) { const r = await saveToBank(qs, { grade: +g, set: 'GV ' + ME.name + ': ' + title }); bk = ` · ${r.added} câu mới vào ngân hàng`; }
+    m.remove(); toast(`Đã lưu đề “${title}” (${qs.length} câu)${cls.length || pub ? ' và giao cho học sinh' : ' vào thư viện'}${bk}`, 'ok'); done && done();
+  });
+}
+async function libAssignModal(ex, done) {
+  const classes = await myClasses(); const own = ME.role === 'admin' || ex.createdBy === ME.id; const cur = new Set(own ? ex.classes || [] : []);
+  const m = modal(`<h3>${ic('send', 20)} Giao đề: ${esc(ex.title)}</h3>${own ? '' : `<p class="small muted">Đề của ${esc(ex.createdByName || 'giáo viên khác')} – hệ thống tạo một bản giao cho lớp của thầy cô (không ảnh hưởng bản gốc).</p>`}
+    <div class="chips" id="aC">${classes.map(c => `<label class="chipb"><input type="checkbox" value="${c.id}" ${cur.has(c.id) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('') || '<span class="small muted">Chưa có lớp</span>'}</div>
+    <div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="aOk">Lưu</button></div>`);
+  m.querySelector('#aOk').onclick = e => busy(e.currentTarget, async () => {
+    const cls = [...m.querySelectorAll('#aC input:checked')].map(x => x.value);
+    if (own) { ex.classes = cls; await Store.put('exams', ex); }
+    else { if (!cls.length) throw new Error('Chọn ít nhất một lớp'); await Store.put('exams', { ...clone(ex), id: uid(), kind: 'class', classes: cls, createdBy: ME.id, createdByName: ME.name, createdAt: Date.now(), copyOf: ex.id }); }
+    m.remove(); toast('Đã cập nhật lớp được giao', 'ok'); done && done();
+  });
+}
+function libListHTML(L, subs, classes) {
+  if (!L.length) return `<p class="small muted" style="margin:0">Chưa có đề nào. Bấm “Đưa đề Word / PDF” để tải đề lên, kiểm tra rồi bấm “Lưu đề” – đề được lưu lâu dài để giao cho học sinh ôn luyện.</p>`;
+  return `<div class="elist">${L.map(e => { const own = ME.role === 'admin' || e.createdBy === ME.id; const n = subs.filter(x => x.examId === e.id).length; const cl = e.kind === 'public' ? 'Cả khối' : (e.classes || []).map(id => classes.find(c => c.id === id)?.name).filter(Boolean).join(', '); return `<div class="ecard"><div class="meta"><span class="pill ${e.source === 'upload' ? '' : 'pri'}">${e.fileName ? 'Word/PDF' : 'Đề'}</span>${cl ? `<span class="pill ok">${esc(cl)}</span>` : '<span class="pill warn">Chưa giao</span>'}${!own ? `<span class="pill">${esc(e.createdByName || 'GV khác')}</span>` : ''}</div><h4>${esc(e.title)}</h4><div class="small muted">${e.questions.length} câu · ${e.settings?.duration || 0} phút · ${n} lượt làm</div><div class="acts"><button class="btn sm pri" data-lassign="${e.id}">${ic('send', 15)} Giao lớp</button>${own ? `<button class="btn sm" data-go="examEdit" data-p="${P({ id: e.id })}" title="Xem / sửa">${ic('edit', 15)}</button><button class="btn sm" data-go="examResults" data-p="${P({ id: e.id })}" title="Kết quả">${ic('chart', 15)}</button><button class="btn sm danger" data-ldel="${e.id}">${ic('trash', 15)}</button>` : `<button class="btn sm" data-lview="${e.id}" title="Xem đề">${ic('eye', 15)}</button>`}</div></div>`; }).join('')}</div>`;
+}
+
 VIEWS.mxprac = async (el, p) => {
   const g = +(p.g || (p.tab === 'edit' && p.id ? 0 : 0) || ME.grade || 8), cat = p.cat || 'gk1', prov = p.prov || '';
   const crumbs = (extra = '') => `<div class="pagebar"><div class="tabs">${[6, 7, 8, 9].map(k => `<button class="${k === g ? 'on' : ''}" data-go="mxprac" data-p="${P({ g: k, cat: k !== 9 && cat === 'ts10' ? 'gk1' : cat })}">Khối ${k}</button>`).join('')}</div>${extra}<span class="sp"></span><button class="btn pri" data-go="mxprac" data-p="${P({ tab: 'edit', g, cat, prov })}">${ic('plus', 16)} Ma trận mới</button></div>`;
   if (p.tab === 'edit') return mxEditor(el, p, crumbs());
   if (p.tab === 'detail') return mxSeriesDetail(el, p, crumbs());
-  const [allM, allS, subs, classes] = [await Store.all('matrices'), await Store.all('series'), await Store.all('submissions'), await Store.all('classes')];
+  const [allM, allS, subs, classes, allE] = [await Store.all('matrices'), await Store.all('series'), await Store.all('submissions'), await Store.all('classes'), await Store.all('exams')];
+  const libE = allE.filter(e => e.libCat && (ME.role === 'admin' || e.createdBy === ME.id || !e.copyOf));
   const mine = s => ME.role === 'admin' || s.createdBy === ME.id;
   const series = allS.filter(mine);
-  const cnt = (k, pv) => allM.filter(m => mxBucket(m, g, k, pv)).length + series.filter(s => mxBucket(s, g, k, pv)).length;
+  const cnt = (k, pv) => allM.filter(m => mxBucket(m, g, k, pv)).length + series.filter(s => mxBucket(s, g, k, pv)).length + libE.filter(e => libBucket(e, g, k, pv)).length;
   const catBar = `<div class="cattabs">${mxCatsFor(g).map(([k, n]) => `<button class="${k === cat ? 'on' : ''}" data-go="mxprac" data-p="${P({ g, cat: k })}">${k === 'ts10' ? ic('award', 15) + ' ' : ''}${n}${cnt(k) ? ` <span class="cnt">${cnt(k)}</span>` : ''}</button>`).join('')}</div>`;
   const head = crumbs() + catBar;
   if (cat === 'ts10' && !prov) {
@@ -3054,11 +3110,16 @@ VIEWS.mxprac = async (el, p) => {
   const S = series.filter(s => mxBucket(s, g, cat, prov)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   const title = `${MXCAT_NAME[cat]} – Toán ${g}${prov ? ' – ' + prov : ''}`;
   el.innerHTML = head + `${prov ? `<div class="row" style="margin-bottom:12px"><button class="btn sm" data-go="mxprac" data-p="${P({ g: 9, cat: 'ts10' })}">${ic('left', 14)} Tất cả tỉnh/thành</button><h3 style="margin:0">${ic('award')} ${esc(prov)}</h3></div>` : ''}
-    <div class="card" style="margin-bottom:16px"><div class="row" style="margin-bottom:10px"><h3 style="margin:0;flex:1">${ic('grid')} Ma trận & đặc tả · ${esc(title)}</h3><label class="btn sm">${ic('upload', 15)} Nhập file Word / PDF / Excel<input type="file" id="mxF" class="hide" accept=".docx,.pdf,.xlsx,.xls"></label><button class="btn sm pri" data-go="mxprac" data-p="${P({ tab: 'edit', g, cat, prov })}">${ic('plus', 15)} Soạn ma trận</button></div>
+    <div class="card" style="margin-bottom:16px"><div class="row" style="margin-bottom:10px"><h3 style="margin:0;flex:1">${ic('grid')} Ma trận & đặc tả · ${esc(title)}</h3><label class="btn sm" title="Nhập ma trận – đặc tả">${ic('upload', 15)} Nhập ma trận Word / PDF / Excel<input type="file" id="mxF" class="hide" accept=".docx,.pdf,.xlsx,.xls"></label><button class="btn sm" data-upx>${ic('file', 15)} Đưa đề Word / PDF</button><button class="btn sm pri" data-go="mxprac" data-p="${P({ tab: 'edit', g, cat, prov })}">${ic('plus', 15)} Soạn ma trận</button></div>
       ${M.length ? `<div class="elist">${M.map(m => { const s = mxNeedStats(m); return `<div class="ecard"><div class="meta"><span class="pill pri">Toán ${m.grade}</span>${m.rows.some(r => r.yccd) ? '<span class="pill ok">Có đặc tả</span>' : '<span class="pill warn">Chưa có đặc tả</span>'}${m.createdBy && m.createdBy !== ME.id ? `<span class="pill">${esc(m.createdByName || 'GV khác')}</span>` : ''}</div><h4>${esc(m.name || '(không tên)')}</h4><div class="small muted">${m.rows.filter(r => r.topic).length} nội dung · ${s.n} câu · ${fmtNum(s.P)} điểm · ${m.time || 45} phút</div><div class="acts"><button class="btn sm pri" data-go="mxprac" data-p="${P({ tab: 'edit', id: m.id, g, cat, prov })}">${ic('edit', 15)} ${mxCanEdit(m) ? 'Mở & sinh đề' : 'Xem & sinh đề'}</button>${mxCanEdit(m) ? `<button class="btn sm danger" data-mdel="${m.id}">${ic('trash', 15)}</button>` : ''}</div></div>`; }).join('')}</div>` : `<p class="small muted" style="margin:0">Chưa có ma trận cho mục này. Nhập file ma trận – đặc tả (Word, PDF hoặc Excel theo mẫu CV 7991) hoặc bấm “Soạn ma trận”.</p>`}</div>
+    <div class="card" style="margin-bottom:16px"><div class="row" style="margin-bottom:10px"><h3 style="margin:0;flex:1">${ic('file')} Đề có sẵn (Word / PDF) · ${esc(title)}</h3><button class="btn sm pri" data-upx>${ic('upload', 15)} Đưa đề Word / PDF</button></div>${libListHTML(libE.filter(e => libBucket(e, g, cat, prov)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)), subs, classes)}</div>
     <div class="card"><h3>${ic('layers')} Bộ đề ôn luyện · ${esc(title)}</h3>
       ${S.length ? `<div class="elist">${S.map(s => { const ids = new Set(s.examIds || []); const ss = subs.filter(x => ids.has(x.examId) || x.seriesId === s.id); const st = new Set(ss.map(x => x.userId)).size; return `<div class="ecard"><div class="meta">${s.kind === 'public' ? '<span class="pill">Cả khối</span>' : `<span class="pill">${esc((s.classes || []).map(id => classes.find(c => c.id === id)?.name).filter(Boolean).join(', ') || 'Chưa giao lớp')}</span>`}${s.published === false ? '<span class="pill warn">Đang ẩn</span>' : '<span class="pill ok">Đang mở</span>'}</div><h4>${esc(s.name)}</h4><div class="small muted">${(s.examIds || []).length} đề · ${s.nq || '?'} câu/đề · ${s.time || 0} phút · trùng câu TB ${Math.round((s.overlap || 0) * 100)}%</div><div class="small"><b>${ss.length}</b> lượt làm · <b>${st}</b> học sinh</div><div class="acts"><button class="btn sm pri" data-go="mxprac" data-p="${P({ tab: 'detail', id: s.id, g, cat, prov })}">${ic('chart', 15)} Phân tích & quản lí</button><button class="btn sm danger" data-sdel="${s.id}">${ic('trash', 15)}</button></div></div>`; }).join('')}</div>` : `<p class="small muted" style="margin:0">Chưa có bộ đề. Mở một ma trận ở trên rồi bấm “Sinh bộ đề ôn luyện”.</p>`}</div>
     <details class="small muted" style="margin-top:14px"><summary>Quy trình & ý nghĩa các chỉ số</summary><p>Ma trận & đặc tả → gắn nguồn câu hỏi trong ngân hàng → sinh bộ đề (nhiều đề tương đương, hạn chế trùng câu) → giao lớp. Học sinh luyện không giới hạn, xem lời giải sau khi nộp, có bản đồ năng lực theo yêu cầu cần đạt và đề “Luyện điểm yếu” tự sinh. Giáo viên xem bản đồ năng lực của lớp và chất lượng từng câu hỏi (độ khó p, độ phân biệt D).</p></details>`;
+  el.querySelectorAll('[data-upx]').forEach(b => b.onclick = () => { if (cat === 'ts10' && !prov) return toast('Hãy chọn tỉnh / thành phố trước', 'bad'); mxUploadExam(g, cat, prov, () => go('mxprac', p)); });
+  el.querySelectorAll('[data-lassign]').forEach(b => b.onclick = () => libAssignModal(allE.find(e => e.id === b.dataset.lassign), () => go('mxprac', p)));
+  el.querySelectorAll('[data-ldel]').forEach(b => b.onclick = async () => { if (!await ask('Xoá đề này khỏi thư viện? (Bài làm của học sinh vẫn được giữ.)', 'Xoá', true)) return; await Store.del('exams', b.dataset.ldel); toast('Đã xoá đề', 'ok'); go('mxprac', p); });
+  el.querySelectorAll('[data-lview]').forEach(b => b.onclick = () => { const e = allE.find(x => x.id === b.dataset.lview); modal(`<h3>${esc(e.title)}</h3><div class="hsgbody">${e.questions.map((q, i) => cardHTML(q, i + 1, 'view', { showKey: true, showExplain: true, showTopic: false })).join('')}</div>`, { wide: true }); });
   el.querySelectorAll('[data-mdel]').forEach(b => b.onclick = async () => { if (!await ask('Xoá ma trận này? Các bộ đề đã sinh vẫn giữ nguyên.', 'Xoá', true)) return; await Store.del('matrices', b.dataset.mdel); go('mxprac', p); });
   el.querySelectorAll('[data-sdel]').forEach(b => b.onclick = async () => { if (!await ask('Xoá bộ đề này cùng toàn bộ các đề trong bộ? (Bài làm của học sinh vẫn được giữ.)', 'Xoá', true)) return; const s = S.find(x => x.id === b.dataset.sdel); for (const id of s.examIds || []) await Store.del('exams', id).catch(() => { }); await Store.del('series', s.id); toast('Đã xoá bộ đề', 'ok'); go('mxprac', p); });
   $('#mxF').onchange = async e => { const f = e.target.files[0]; if (!f) return; const lb = e.target.closest('label'); lb.classList.add('dis'); try { const r = await mxReadFile(f, g); MX_DRAFT = { ...r.MX, grade: g, cat, province: prov, time: MXCAT_TIME[cat] }; toast(`Đã đọc ${r.MX.rows.length} nội dung${r.specs ? ' (kèm đặc tả)' : ''}${r.via ? ' – ' + r.via : ''}. Kiểm tra lại rồi lưu.`, 'ok'); go('mxprac', { tab: 'edit', draft: 1, g, cat, prov }); } catch (err) { toast(err.message, 'bad'); } finally { lb.classList.remove('dis'); e.target.value = ''; } };
@@ -3304,15 +3365,18 @@ async function mxSeriesDetail(el, p, tabs) {
 async function stuSeriesHTML(el, exams, subs, p = {}) {
   const all = (await Store.all('series')).filter(s => seriesVisible(s, ME)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   const g = +(ME.grade || all[0]?.grade || 8); const cats = mxCatsFor(g);
-  const n = k => all.filter(s => mxCatOf(s) === k).length;
+  const lib = exams.filter(e => e.libCat && examVisible(e, ME) && (e.kind !== 'public' || +e.grade === g));
+  const n = k => all.filter(s => mxCatOf(s) === k).length + lib.filter(e => e.libCat === k).length;
   const cat = p.cat || (cats.find(([k]) => n(k)) || ['gk1'])[0];
   let prov = p.prov ?? (lsGet('ts10prov') || ''); if (cat === 'ts10' && p.prov != null) lsSet('ts10prov', prov);
-  const provs = [...new Set(all.filter(s => mxCatOf(s) === 'ts10').map(s => s.province).filter(Boolean))];
+  const provs = [...new Set([...all.filter(s => mxCatOf(s) === 'ts10').map(s => s.province), ...lib.filter(e => e.libCat === 'ts10').map(e => e.libProv)].filter(Boolean))];
   if (prov && !provs.includes(prov)) prov = '';
   const bar = `<div class="cattabs">${cats.map(([k, nm]) => `<button class="${k === cat ? 'on' : ''}" data-go="tests" data-p="${P({ tab: 'series', cat: k })}">${k === 'ts10' ? ic('award', 15) + ' ' : ''}${nm}${n(k) ? ` <span class="cnt">${n(k)}</span>` : ''}</button>`).join('')}</div>${cat === 'ts10' ? `<div class="row" style="margin:-6px 0 14px"><span class="small muted">Tỉnh / thành phố:</span><select class="inp" id="stProv" style="max-width:260px"><option value="">Tất cả (${provs.length})</option>${provs.map(x => `<option ${x === prov ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>` : ''}`;
   const list = all.filter(s => mxCatOf(s) === cat && (cat !== 'ts10' || !prov || s.province === prov));
-  if (!list.length) return bar + emptyBox('layers', `Chưa có bộ đề “${MXCAT_NAME[cat]}”`, 'Khi thầy cô sinh bộ đề theo ma trận cho lớp em, đề sẽ hiện ở đây.');
-  return bar + list.map(s => {
+  const libL = lib.filter(e => e.libCat === cat && (cat !== 'ts10' || !prov || e.libProv === prov)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const libHTML = libL.length ? `<div class="card" style="margin-bottom:16px"><h3 style="margin:0 0 10px">${ic('file')} Đề ôn tập – ${esc(MXCAT_NAME[cat])}${cat === 'ts10' && prov ? ' – ' + esc(prov) : ''}</h3>${libL.map(e => examRow({ ...e, desc: e.libProv || e.desc }, subs)).join('')}</div>` : '';
+  if (!list.length && !libL.length) return bar + emptyBox('layers', `Chưa có bộ đề “${MXCAT_NAME[cat]}”`, 'Khi thầy cô sinh bộ đề theo ma trận cho lớp em, đề sẽ hiện ở đây.');
+  return bar + libHTML + list.map(s => {
     const ex = exams.filter(e => e.seriesId === s.id && e.published).sort((a, b) => (a.seriesNo || 0) - (b.seriesNo || 0)); const ids = new Set(ex.map(e => e.id));
     const my = subs.filter(x => ids.has(x.examId) || x.seriesId === s.id); const A = mxAnalyze(s, my); const st = A.stu[0];
     const done = new Set(my.map(x => x.examId)); const doneN = ex.filter(e => done.has(e.id)).length;
@@ -3584,9 +3648,8 @@ async function pdfToQuestions(f) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   const doc = await pdfjsLib.getDocument({ data: await f.arrayBuffer() }).promise; let out = [];
   for (let i = 1; i <= doc.numPages; i++) {
-    const tc = await (await doc.getPage(i)).getTextContent(); let line = [], lastY = null; const lines = [];
-    for (const it of tc.items) { const y = Math.round(it.transform[5]); if (lastY != null && Math.abs(y - lastY) > 3) { lines.push(line.join('')); line = []; } line.push(it.str); lastY = y; }
-    if (line.length) lines.push(line.join('')); out.push(lines.join('\n'));
+    const pm = await pdfPageModel(await doc.getPage(i)); // ghép mảnh chữ có dấu đúng vị trí
+    out.push(pdfLines(pm.items).map(L => L.items.map(it => it.s).join(' ')).join('\n'));
   }
   const txt = autoLatex(out.join('\n').replace(/[ \t]+\n/g, '\n'));
   if (txt.replace(/\s/g, '').length < 30) throw new Error('PDF này là bản scan (ảnh) – cần bật AI (Gemini hoặc Claude) ở mục "Cài đặt AI" để đọc.');
