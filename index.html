@@ -228,6 +228,7 @@ textarea.inp{resize:vertical}
 .mathd{display:block;text-align:center;margin:6px 0;overflow-x:auto;overflow-y:hidden}
 .qimg-i{display:inline-block;vertical-align:middle;margin:0 1px;max-width:100%}
 .qimg{max-width:100%;max-height:360px;display:block;margin:10px auto;border-radius:8px}
+.hsgbody .qimg{max-height:none;margin:8px 0}
 .part{font-size:15px;font-weight:800;color:var(--ink);margin:24px 0 12px;padding:10px 16px;background:linear-gradient(90deg,#e8edff,transparent);border-left:4px solid var(--pri);border-radius:8px;letter-spacing:.01em}
 .part:first-child{margin-top:0}
 .qbtns{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
@@ -3163,7 +3164,7 @@ VIEWS.hsg = async (el, p) => {
     const list = idx.filter(x => x.kind === tab && (!g || +x.grade === g)).sort((a, b) => a.grade - b.grade || String(a.topic).localeCompare(b.topic, 'vi') || (a.seq || 0) - (b.seq || 0) || String(a.title).localeCompare(String(b.title), 'vi', { numeric: true }));
     body = `<div class="row" style="gap:8px;margin-bottom:12px">${[0, 6, 7, 8, 9].filter(k => !k || (A.pack.grades || []).includes(k)).map(k => `<button class="btn sm ${k === g ? 'pri' : ''}" data-go="hsg" data-p="${P({ tab, g: k })}">${k ? 'Lớp ' + k : 'Tất cả'}</button>`).join('')}<span class="sp"></span>${left !== Infinity ? `<span class="pill ${left > 0 ? 'pri' : 'warn'}">Còn ${Math.max(0, left)} lượt mở ${tab === 'q' ? 'bài' : 'đề'}</span>` : ''}</div>`
       + (list.length ? `<div class="hsglist">${list.map(x => { const own = A.admin || left === Infinity || opened.has(x.id);
-        return `<div class="hsgit ${own ? '' : 'locked'}"><div class="hn">${tab === 'q' ? ic('book', 18) : ic('clipboard', 18)}</div><div style="flex:1;min-width:0"><b>${esc(x.title)}</b><div class="small muted">Lớp ${x.grade}${x.topic ? ' · ' + esc(x.topic) : ''}${tab === 'exam' ? ` · ${x.n || 0} câu${x.time ? ` · ${x.time} phút` : ''}` : ''}</div></div>
+        return `<div class="hsgit ${own ? '' : 'locked'}"><div class="hn">${tab === 'q' ? ic('book', 18) : ic('clipboard', 18)}</div><div style="flex:1;min-width:0"><b>${esc(x.title)}</b><div class="small muted">Lớp ${x.grade}${x.topic ? ' · ' + esc(x.topic) : ''}${tab === 'exam' ? ` · ${x.n || 0} câu${x.time ? ` · ${x.time} phút` : ''}` : ''}${x.note ? ` · <i>${esc(x.note)}</i>` : ''}</div></div>
         ${own ? `<button class="btn sm pri" data-hv="${x.id}">${ic('eye', 15)} Xem</button>` : `<button class="btn sm" data-ho="${x.id}" ${left > 0 ? '' : 'disabled'}>${ic('key', 15)} Mở (dùng 1 lượt)</button>`}
         ${canUp && (A.admin || x.createdBy === ME.id) ? `<button class="btn sm ghost danger" data-hd="${x.id}" title="Xoá">${ic('trash', 15)}</button>` : ''}</div>`; }).join('')}</div>` : emptyBox(tab === 'q' ? 'book' : 'clipboard', 'Chưa có nội dung', canUp ? 'Bấm “Thêm bài / đề HSG” để đưa lên.' : 'Nội dung sẽ được cập nhật sớm.'));
   } else if (tab === 'packs') { const sc = p.scope === 'exp' ? 'exp' : 'hsg'; body = `<div class="tabs" style="margin-bottom:14px">${Object.entries(LIC).map(([k, v]) => `<button class="${k === sc ? 'on' : ''}" data-go="hsg" data-p="${P({ tab: 'packs', scope: k })}">${ic(k === 'hsg' ? 'trophy' : 'download', 15)} ${v.label}</button>`).join('')}</div>` + await hsgPacksHTML(sc === 'hsg' ? packs : await licPacks('exp'), sc); }
@@ -3188,8 +3189,8 @@ async function hsgView(id) {
   const x = await Store.get('hsgidx', id);
   if (!A.ok || !x || !(A.admin || (x.kind === 'q' ? A.pack.q : A.pack.ex) < 0 || (A.opened || []).includes(id))) return toast('Bạn chưa có quyền xem nội dung này', 'bad');
   const d = await Store.get('hsg', id); if (!d) return toast('Không tìm thấy nội dung', 'bad');
-  const m = modal(`<div class="row" style="align-items:center"><h3 style="margin:0">${ic(d.kind === 'q' ? 'book' : 'clipboard', 20)} ${esc(d.title)}</h3><span class="sp"></span>${d.kind === 'exam' ? `<button class="btn sm pri" id="hTry">${ic('clock', 15)} Làm thử có tính giờ</button>` : ''}<button class="btn sm" data-close>${ic('x', 15)}</button></div>
-    <div class="small muted" style="margin:4px 0 12px">Lớp ${d.grade}${d.topic ? ' · ' + esc(d.topic) : ''}${d.kind === 'exam' ? ` · ${d.questions.length} câu${d.time ? ` · ${d.time} phút` : ''}` : ''}</div>
+  const m = modal(`<div class="row" style="align-items:center"><h3 style="margin:0">${ic(d.kind === 'q' ? 'book' : 'clipboard', 20)} ${esc(d.title)}</h3><span class="sp"></span>${d.kind === 'exam' && !d.noTry ? `<button class="btn sm pri" id="hTry">${ic('clock', 15)} Làm thử có tính giờ</button>` : ''}<button class="btn sm" data-close>${ic('x', 15)}</button></div>
+    <div class="small muted" style="margin:4px 0 12px">${d.note ? `<div class="pill warn" style="margin-bottom:6px">${esc(d.note)}</div><br>` : ''}Lớp ${d.grade}${d.topic ? ' · ' + esc(d.topic) : ''}${d.kind === 'exam' ? ` · ${d.questions.length} câu${d.time ? ` · ${d.time} phút` : ''}` : ''}</div>
     <div class="hsgbody">${d.questions.map((q, i) => cardHTML(q, i + 1, 'view', { showKey: false, showExplain: true, showTopic: false })).join('')}</div>`, { wide: true });
   m.querySelector('#hTry') && (m.querySelector('#hTry').onclick = () => { m.remove(); openExam({ id: 'hsg_' + d.id + '_' + uid(), title: d.title, grade: d.grade, kind: 'adhoc', questions: d.questions, settings: { ...clone(DEF_SET), duration: d.time || 0, attempts: 0 } }, { adhoc: true }); });
 }
@@ -3243,7 +3244,7 @@ function hsgImportPack() {
     const m = modal(`<h3>${ic('layers', 20)} ${esc(pk.name || 'Gói HSG')}</h3>
       <p class="small muted">${pk.items.length} đề · ${nq} bài · ${Object.keys(pk.images || {}).length} hình · dành cho lớp ${pk.grade || ''}</p>
       <div class="small" style="max-height:160px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 12px">${pk.items.map(it => `<div>• ${esc(it.title)} – ${it.questions.length} câu${it.time ? `, ${it.time} phút` : ''}</div>`).join('')}</div>
-      <div style="margin-top:12px;display:grid;gap:6px"><label class="tg"><input type="checkbox" id="pkE" checked><i></i>Nhập thành <b>Đề thi HSG</b> (mỗi năm/đề một mục)</label><label class="tg"><input type="checkbox" id="pkQ" checked><i></i>Tách thêm thành <b>Bài tập HSG</b> lẻ (mỗi câu một bài)</label></div>
+      <div style="margin-top:12px;display:grid;gap:6px"><label class="tg"><input type="checkbox" id="pkE" checked><i></i>Nhập thành <b>Đề thi HSG</b> (mỗi năm/đề một mục)</label><label class="tg"><input type="checkbox" id="pkQ"><i></i>Tách thêm thành <b>Bài tập HSG</b> lẻ (mỗi câu một bài)</label><label class="tg"><input type="checkbox" id="pkDel" checked><i></i><b>Ghi đè:</b> xoá toàn bộ đề/bài cũ của gói này trước khi nhập</label></div>
       <div class="progress hide" id="pkB" style="margin-top:12px"><i style="width:0"></i></div><div class="small muted" id="pkM"></div>
       <div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="pkGo">Nhập vào khu HSG</button></div>`, { sticky: true });
     m.querySelector('#pkGo').onclick = e => busy(e.currentTarget, async () => {
@@ -3251,11 +3252,18 @@ function hsgImportPack() {
       const bar = m.querySelector('#pkB'), msg = m.querySelector('#pkM'); bar.classList.remove('hide');
       const ims = Object.entries(pk.images || {});
       for (let k = 0; k < ims.length; k += 20) { await Store.putMany('images', ims.slice(k, k + 20).map(([id, data]) => ({ id, data }))); ims.slice(k, k + 20).forEach(([id, data]) => IMG_CACHE[id] = data); bar.firstChild.style.width = (80 * Math.min(1, (k + 20) / ims.length)) + '%'; msg.textContent = `Đang lưu hình ${Math.min(k + 20, ims.length)}/${ims.length}…`; }
-      const docs = [], idxs = []; const base = { createdBy: ME.id, createdByName: ME.name, createdAt: Date.now(), pack: pk.name || '' };
+      const pid = pk.id || noAcc(pk.name || 'goi').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+      if (m.querySelector('#pkDel').checked) {
+        msg.textContent = 'Đang xoá nội dung cũ của gói…';
+        const old = (await Store.all('hsgidx')).filter(x => x.packId === pid || (pk.replaces || []).some(r => String(x.pack || '').startsWith(r) || String(x.id).startsWith(r)));
+        if (old.length) { await Store.delMany('hsg', old.map(x => x.id)); await Store.delMany('hsgidx', old.map(x => x.id)); }
+        msg.textContent = `Đã xoá ${old.length} mục cũ`;
+      }
+      const docs = [], idxs = []; const base = { createdBy: ME.id, createdByName: ME.name, createdAt: Date.now(), pack: pk.name || '', packId: pid };
       const slug = t => noAcc(t).toLowerCase().replace(/[^a-z0-9]+/g, '_');
       for (const it of pk.items) {
         const grade = +(it.grade || pk.grade || 8), topic = it.topic || '';
-        if (wantE) { const id = 'hp_' + slug(it.title); docs.push({ id, kind: 'exam', title: it.title, time: it.time || 0, grade, topic, questions: it.questions, ...base }); idxs.push({ id, kind: 'exam', title: it.title, time: it.time || 0, n: it.questions.length, grade, topic, ...base }); }
+        if (wantE) { const id = 'hp_' + slug(it.title); docs.push({ id, kind: 'exam', note: it.note || '', noTry: !!it.noTry, title: it.title, time: it.time || 0, grade, topic, questions: it.questions, ...base }); idxs.push({ id, kind: 'exam', title: it.title, note: it.note || '', time: it.time || 0, n: it.questions.length, grade, topic, ...base }); }
         if (wantQ) it.questions.forEach((q, i) => { const id = 'hp_' + slug(it.title) + '_' + (i + 1); const t = `${it.title} – Bài ${q.num || i + 1}`; docs.push({ id, kind: 'q', title: t, grade, topic: it.title, questions: [q], seq: i + 1, ...base }); idxs.push({ id, kind: 'q', title: t, grade, topic: it.title, seq: i + 1, ...base }); });
       }
       msg.textContent = 'Đang lưu đề và bài…'; await Store.putMany('hsg', docs); await Store.putMany('hsgidx', idxs); bar.firstChild.style.width = '100%';
