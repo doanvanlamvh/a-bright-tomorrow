@@ -245,6 +245,7 @@ label.dis{opacity:.55;pointer-events:none}
 .oldoc{font-size:15px;line-height:1.7}.oldoc .olpage{display:block;width:100%;max-width:900px;margin:0 auto 12px;border:1px solid var(--line);border-radius:6px;box-shadow:var(--sh)}.oldoc .qimg{max-height:none;max-width:100%}
 .olthumbs{display:flex;gap:6px;overflow:auto;padding-bottom:6px}.olthumbs img{height:110px;border:1px solid var(--line);border-radius:4px}
 .linkpill{display:flex;flex-wrap:wrap;gap:6px;margin:-2px 0 6px}.linkpill .pill{cursor:pointer;border:0;font:inherit;font-size:11.5px;display:inline-flex;align-items:center;gap:4px}
+.xopts{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:4px 14px;font-size:13.5px}.xopts label{display:flex;gap:6px;align-items:center;cursor:pointer}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.kpis>div{background:var(--bg);border-radius:12px;padding:10px 14px}.kpis span{display:block;font-size:12px;color:var(--muted)}.kpis b{font-size:22px}
 .srci{display:block;padding:4px 2px;font-size:13.5px;cursor:pointer}.srci:hover{background:var(--bg)}
 .clamp{max-height:3.2em;overflow:hidden}.clamp .qimg{display:none}
@@ -2813,6 +2814,151 @@ VIEWS.examEdit = async (el, p) => {
   });
 };
 
+/* ---------- Xuất Excel bảng điểm & thống kê (ExcelJS – có định dạng) ---------- */
+async function excelLib() { await loadScript('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'); return ExcelJS; }
+const QTYPE_S = { mc: 'TN', tf: 'ĐS', sa: 'TLN', es: 'TL' };
+function subQInfo(s, q) {
+  const d = s.detail?.[q.id]; const a = s.answers?.[q.id];
+  if (!d) return { st: 'blank', txt: '' };
+  if (q.type === 'mc') return { st: !d.answered ? 'blank' : d.correct ? 'right' : 'wrong', txt: d.answered ? 'ABCD'[+a] || '?' : '' };
+  if (q.type === 'tf') { const txt = (q.statements || []).map((x, i) => a && a[i] === true ? 'Đ' : a && a[i] === false ? 'S' : '–').join(''); return { st: !d.answered ? 'blank' : d.correct ? 'right' : d.k ? 'partial' : 'wrong', txt: d.answered ? txt : '', k: d.k, n: d.n }; }
+  if (q.type === 'sa') return { st: !d.answered ? 'blank' : d.correct ? 'right' : 'wrong', txt: d.answered ? String(a) : '' };
+  if (!d.answered) return { st: 'blank', txt: '' };
+  if (d.score == null) return { st: 'pending', txt: 'chờ chấm' };
+  return { st: d.score >= d.max ? 'right' : d.score > 0 ? 'partial' : 'wrong', txt: fmtNum(d.score) + '/' + fmtNum(d.max) };
+}
+const keyText = q => q.type === 'mc' ? 'ABCD'[+q.answer] || '' : q.type === 'tf' ? (q.statements || []).map(x => x.ans === true ? 'Đ' : x.ans === false ? 'S' : '?').join('') : q.type === 'sa' ? String(q.answer || '').split('|')[0].replace(/\$/g, '') : 'Tự luận';
+const rankOf = v => v == null ? '' : v >= 8 ? 'Giỏi' : v >= 6.5 ? 'Khá' : v >= 5 ? 'Trung bình' : v >= 3.5 ? 'Yếu' : 'Kém';
+async function exportResultsModal(ex, subsAll, users, classes, myCls) {
+  const cls = [...new Set([...(ex.classes || []), ...subsAll.map(s => s.classId)])].filter(id => id && (!myCls || myCls.has(id)));
+  const CO = [['score', 'Điểm (thang 10)', 1], ['raw', 'Điểm đạt / tổng điểm', 0], ['right', 'Số câu đúng', 1], ['wrong', 'Số câu sai', 1], ['blank', 'Số câu bỏ trống', 1], ['wrongList', 'Sai câu nào', 1], ['blankList', 'Bỏ trống câu nào', 0], ['parts', 'Điểm từng phần (TN / ĐS / TLN / TL)', 1], ['rank', 'Xếp loại (Giỏi / Khá / TB…)', 1], ['place', 'Xếp hạng', 1], ['time', 'Thời gian làm bài', 1], ['tab', 'Số lần rời trang', 0], ['tries', 'Số lượt làm', 0], ['at', 'Thời điểm nộp', 1]];
+  const m = modal(`<h3>${ic('download', 20)} Xuất Excel bảng điểm & thống kê</h3><p class="small muted" style="margin-top:-4px">${esc(ex.title)}</p>
+    <div class="row"><div class="fld"><label>Lớp</label><select class="inp" id="xC"><option value="">Tất cả lớp (mỗi lớp một nhóm)</option>${cls.map(id => `<option value="${id}">${esc(classes.find(c => c.id === id)?.name || id)}</option>`).join('')}</select></div>
+    <div class="fld"><label>Lượt làm được tính</label><select class="inp" id="xA"><option value="last">Lần nộp gần nhất</option><option value="best">Lần điểm cao nhất</option><option value="first">Lần nộp đầu tiên</option><option value="all">Tất cả các lượt</option></select></div>
+    <div class="fld"><label>Sắp xếp</label><select class="inp" id="xS"><option value="name">Theo tên (A → Z)</option><option value="score">Theo điểm (cao → thấp)</option><option value="class">Theo lớp, rồi tên</option></select></div></div>
+    <div class="fld"><label>Cột trong bảng điểm</label><div class="xopts">${CO.map(([k, l, on]) => `<label><input type="checkbox" data-co="${k}" ${on ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>
+    <div class="fld"><label>Các trang (sheet) kèm theo</label><div class="xopts"><label><input type="checkbox" id="xD" checked> Chi tiết từng câu (đáp án HS chọn, tô xanh/đỏ)</label><label><input type="checkbox" id="xQ" checked> Thống kê câu hỏi (tỉ lệ đúng, phương án nhiễu, độ khó, độ phân biệt)</label><label><input type="checkbox" id="xT" checked> Tổng hợp & phổ điểm</label><label><input type="checkbox" id="xN" checked> Liệt kê học sinh chưa làm bài</label></div></div>
+    <div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="xOk">${ic('download', 16)} Xuất file Excel</button></div>`, { wide: true });
+  m.querySelector('#xOk').onclick = e => busy(e.currentTarget, async () => {
+    const o = { cls: m.querySelector('#xC').value, att: m.querySelector('#xA').value, sort: m.querySelector('#xS').value, co: Object.fromEntries([...m.querySelectorAll('[data-co]')].map(x => [x.dataset.co, x.checked])), D: m.querySelector('#xD').checked, Q: m.querySelector('#xQ').checked, T: m.querySelector('#xT').checked, N: m.querySelector('#xN').checked };
+    await exportResultsXlsx(ex, subsAll, users, classes, myCls, o); m.remove();
+  });
+}
+async function exportResultsXlsx(ex, subsAll, users, classes, myCls, o) {
+  const EJ = await excelLib(); const wb = new EJ.Workbook(); wb.creator = 'Toán THCS Online'; wb.created = new Date();
+  const cname = id => classes.find(c => c.id === id)?.name || '';
+  const QS = ex.questions; const S = { ...clone(DEF_SET), ...ex.settings };
+  const inCls = s => (!o.cls || s.classId === o.cls) && (!myCls || myCls.has(s.classId) || !s.classId);
+  let subs = subsAll.filter(s => s.examId === ex.id && inCls(s)).sort((a, b) => a.submittedAt - b.submittedAt);
+  const byU = {}; subs.forEach(s => (byU[s.userId] = byU[s.userId] || []).push(s));
+  let rows = [];
+  for (const [u, list] of Object.entries(byU)) {
+    const pick = o.att === 'all' ? list : [o.att === 'first' ? list[0] : o.att === 'best' ? list.reduce((a, b) => (b.score / (b.outOf || 1)) > (a.score / (a.outOf || 1)) ? b : a) : list[list.length - 1]];
+    pick.forEach((s, i) => rows.push({ s, tries: list.length, tryNo: list.indexOf(s) + 1 }));
+  }
+  const sc10 = s => s.outOf ? s.score / s.outOf * 10 : 0;
+  const lastName = n => String(n || '').trim().split(/\s+/).pop();
+  rows.sort((a, b) => o.sort === 'score' ? sc10(b.s) - sc10(a.s) : o.sort === 'class' ? cname(a.s.classId).localeCompare(cname(b.s.classId), 'vi') || lastName(a.s.userName).localeCompare(lastName(b.s.userName), 'vi') || a.s.userName.localeCompare(b.s.userName, 'vi') : lastName(a.s.userName).localeCompare(lastName(b.s.userName), 'vi') || a.s.userName.localeCompare(b.s.userName, 'vi'));
+  const info = rows.map(r => { const qi = QS.map(q => subQInfo(r.s, q)); const parts = {}; QS.forEach(q => { const d = r.s.detail?.[q.id]; parts[q.type] = parts[q.type] || { got: 0, max: 0 }; parts[q.type].got += d?.score || 0; parts[q.type].max += qPts(S, q); }); return { ...r, qi, parts, right: qi.filter(x => x.st === 'right').length, wrong: qi.filter(x => x.st === 'wrong' || x.st === 'partial').length, blank: qi.filter(x => x.st === 'blank').length, v: r.s.pending ? null : sc10(r.s) }; });
+  const ranked = [...info].filter(x => x.v != null).sort((a, b) => b.v - a.v); info.forEach(x => { x.place = x.v == null ? '' : ranked.findIndex(y => y.v === x.v) + 1; });
+  const notDone = o.N && ex.kind !== 'public' ? users.filter(u => u.role === 'student' && u.approved && (ex.classes || []).includes(u.classId) && (!o.cls || u.classId === o.cls) && (!myCls || myCls.has(u.classId)) && !byU[u.id]).sort((a, b) => cname(a.classId).localeCompare(cname(b.classId), 'vi') || lastName(a.name).localeCompare(lastName(b.name), 'vi')) : [];
+  // ---- kiểu dáng
+  const C = { head: 'FF1E3A8A', headTx: 'FFFFFFFF', sub: 'FFE8EEFF', ok: 'FFD9F2E3', okTx: 'FF146C2E', bad: 'FFFDE2E1', badTx: 'FFB42318', part: 'FFFFF1D6', partTx: 'FF8A5300', grey: 'FFF3F4F6', zebra: 'FFF8FAFF' };
+  const border = { top: { style: 'thin', color: { argb: 'FFCBD5E1' } }, left: { style: 'thin', color: { argb: 'FFCBD5E1' } }, bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } }, right: { style: 'thin', color: { argb: 'FFCBD5E1' } } };
+  const fill = c => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: c } });
+  const titleBlock = (ws, title, ncol) => {
+    ws.mergeCells(1, 1, 1, ncol); const t = ws.getCell(1, 1); t.value = title; t.font = { bold: true, size: 15, color: { argb: C.head } }; t.alignment = { horizontal: 'center' };
+    ws.mergeCells(2, 1, 2, ncol); const s2 = ws.getCell(2, 1); s2.value = `${ex.title} · Toán ${ex.grade} · ${QS.length} câu · ${S.duration ? S.duration + ' phút' : 'không giới hạn'}${o.cls ? ' · Lớp ' + cname(o.cls) : ''} · Lượt tính: ${{ last: 'lần gần nhất', best: 'lần cao nhất', first: 'lần đầu', all: 'tất cả các lượt' }[o.att]}`; s2.font = { italic: true, size: 10.5, color: { argb: 'FF475569' } }; s2.alignment = { horizontal: 'center', wrapText: true };
+    ws.mergeCells(3, 1, 3, ncol); const s3 = ws.getCell(3, 1); s3.value = `Xuất lúc ${new Date().toLocaleString('vi-VN')} – Giáo viên: ${ME.name}`; s3.font = { size: 9.5, color: { argb: 'FF94A3B8' } }; s3.alignment = { horizontal: 'center' };
+  };
+  const headRow = (ws, r, heads) => { const row = ws.getRow(r); heads.forEach((h, i) => { const c = row.getCell(i + 1); c.value = h; c.font = { bold: true, color: { argb: C.headTx }, size: 10.5 }; c.fill = fill(C.head); c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; c.border = border; }); row.height = 32; };
+  const bodyCell = (c, i) => { c.border = border; c.alignment = { vertical: 'middle', ...(c.alignment || {}) }; if (i % 2) c.fill = c.fill || fill(C.zebra); };
+  // ---- Sheet 1: Bảng điểm
+  const cols = [['STT', 5], ['Họ và tên', 26], ['Lớp', 8]];
+  const co = o.co; const typesIn = TYPES.filter(t => QS.some(q => q.type === t));
+  if (o.att === 'all') cols.push(['Lượt', 6]);
+  if (co.score) cols.push(['Điểm (10)', 9]); if (co.raw) cols.push(['Điểm đạt / tổng', 12]);
+  if (co.parts) typesIn.forEach(t => cols.push([`Điểm ${QTYPE_S[t]}`, 9]));
+  if (co.right) cols.push(['Số câu đúng', 8]); if (co.wrong) cols.push(['Số câu sai', 8]); if (co.blank) cols.push(['Bỏ trống', 8]);
+  if (co.wrongList) cols.push(['Sai câu', 26]); if (co.blankList) cols.push(['Bỏ trống câu', 20]);
+  if (co.rank) cols.push(['Xếp loại', 11]); if (co.place) cols.push(['Hạng', 6]); if (co.time) cols.push(['Thời gian làm', 11]); if (co.tab) cols.push(['Rời trang', 8]); if (co.tries) cols.push(['Số lượt', 7]); if (co.at) cols.push(['Nộp lúc', 17]); cols.push(['Ghi chú', 18]);
+  const ws = wb.addWorksheet('Bảng điểm', { views: [{ state: 'frozen', xSplit: 2, ySplit: 5 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
+  titleBlock(ws, 'BẢNG ĐIỂM BÀI KIỂM TRA', cols.length); headRow(ws, 5, cols.map(c => c[0])); cols.forEach((c, i) => ws.getColumn(i + 1).width = c[1]);
+  let r = 6;
+  info.forEach((x, i) => {
+    const s = x.s; const v = [];
+    v.push(i + 1, s.userName, cname(s.classId)); if (o.att === 'all') v.push(x.tryNo);
+    if (co.score) v.push(x.v == null ? 'Chờ chấm TL' : Math.round(x.v * 100) / 100); if (co.raw) v.push(`${fmtNum(s.raw)} / ${fmtNum(s.max)}`);
+    if (co.parts) typesIn.forEach(t => v.push(Math.round((x.parts[t]?.got || 0) * 100) / 100));
+    if (co.right) v.push(x.right); if (co.wrong) v.push(x.wrong); if (co.blank) v.push(x.blank);
+    if (co.wrongList) v.push(QS.map((q, k) => x.qi[k].st === 'wrong' ? `${k + 1}` : x.qi[k].st === 'partial' ? `${k + 1}${q.type === 'tf' ? `(${x.qi[k].k}/${x.qi[k].n} ý)` : '(một phần)'}` : '').filter(Boolean).join(', '));
+    if (co.blankList) v.push(QS.map((q, k) => x.qi[k].st === 'blank' ? k + 1 : '').filter(Boolean).join(', '));
+    if (co.rank) v.push(rankOf(x.v)); if (co.place) v.push(x.place); if (co.time) v.push(fmtDur(s.submittedAt - s.startedAt)); if (co.tab) v.push(s.tab || 0); if (co.tries) v.push(x.tries); if (co.at) v.push(new Date(s.submittedAt).toLocaleString('vi-VN'));
+    v.push(s.pending ? 'Còn câu tự luận chờ chấm' : (s.tab >= 3 ? 'Rời trang nhiều lần' : ''));
+    const row = ws.getRow(r); v.forEach((val, k) => { const c = row.getCell(k + 1); c.value = val; if (k !== 1 && cols[k][0] !== 'Sai câu' && cols[k][0] !== 'Bỏ trống câu' && cols[k][0] !== 'Ghi chú') c.alignment = { horizontal: 'center' }; else c.alignment = { wrapText: true }; bodyCell(c, i); });
+    const ci = cols.findIndex(c => c[0] === 'Điểm (10)'); if (ci >= 0 && x.v != null) { const c = row.getCell(ci + 1); c.font = { bold: true, color: { argb: x.v >= 8 ? C.okTx : x.v < 5 ? C.badTx : 'FF1E293B' } }; c.numFmt = '0.00'; if (x.v < 5) c.fill = fill(C.bad); else if (x.v >= 8) c.fill = fill(C.ok); }
+    const ri2 = cols.findIndex(c => c[0] === 'Xếp loại'); if (ri2 >= 0) row.getCell(ri2 + 1).font = { bold: true, color: { argb: x.v >= 8 ? C.okTx : x.v != null && x.v < 5 ? C.badTx : 'FF334155' } };
+    r++;
+  });
+  if (notDone.length) {
+    notDone.forEach((u, i) => { const row = ws.getRow(r); const v = Array(cols.length).fill(''); v[0] = info.length + i + 1; v[1] = u.name; v[2] = cname(u.classId); v[cols.length - 1] = 'Chưa làm bài'; v.forEach((val, k) => { const c = row.getCell(k + 1); c.value = val; c.border = border; c.fill = fill(C.grey); c.font = { color: { argb: 'FF64748B' }, italic: k === cols.length - 1 }; }); r++; });
+  }
+  ws.autoFilter = { from: { row: 5, column: 1 }, to: { row: Math.max(5, r - 1), column: cols.length } };
+  // ---- Sheet 2: Chi tiết từng câu
+  if (o.D) {
+    const wd = wb.addWorksheet('Chi tiết từng câu', { views: [{ state: 'frozen', xSplit: 3, ySplit: 6 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
+    const nc = 4 + QS.length; titleBlock(wd, 'CHI TIẾT BÀI LÀM TỪNG CÂU', nc);
+    headRow(wd, 5, ['STT', 'Họ và tên', 'Lớp', 'Điểm', ...QS.map((q, k) => `Câu ${k + 1}\n${QTYPE_S[q.type]}`)]);
+    const kr = wd.getRow(6); ['', 'ĐÁP ÁN ĐÚNG', '', ''].concat(QS.map(keyText)).forEach((val, k) => { const c = kr.getCell(k + 1); c.value = val; c.font = { bold: true, color: { argb: C.head } }; c.fill = fill(C.sub); c.border = border; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; });
+    wd.getColumn(1).width = 5; wd.getColumn(2).width = 24; wd.getColumn(3).width = 7; wd.getColumn(4).width = 7; QS.forEach((q, k) => wd.getColumn(5 + k).width = q.type === 'sa' ? 9 : q.type === 'es' ? 9 : 7);
+    info.forEach((x, i) => {
+      const row = wd.getRow(7 + i); [i + 1, x.s.userName, cname(x.s.classId), x.v == null ? '…' : Math.round(x.v * 100) / 100].forEach((val, k) => { const c = row.getCell(k + 1); c.value = val; c.border = border; c.alignment = { horizontal: k === 1 ? 'left' : 'center' }; });
+      x.qi.forEach((qi, k) => { const c = row.getCell(5 + k); c.value = qi.st === 'blank' ? '' : qi.txt; c.border = border; c.alignment = { horizontal: 'center' }; const map = { right: [C.ok, C.okTx], wrong: [C.bad, C.badTx], partial: [C.part, C.partTx], blank: [C.grey, 'FF94A3B8'], pending: [C.part, C.partTx] }[qi.st]; c.fill = fill(map[0]); c.font = { color: { argb: map[1] }, bold: qi.st === 'right' }; });
+    });
+    const lg = 9 + info.length; wd.getCell(lg, 2).value = 'Chú thích:'; wd.getCell(lg, 2).font = { bold: true };
+    [['Đúng', C.ok, C.okTx], ['Sai', C.bad, C.badTx], ['Đúng một phần / chờ chấm', C.part, C.partTx], ['Bỏ trống', C.grey, 'FF64748B']].forEach(([t, f, tx], k) => { const c = wd.getCell(lg + 1 + k, 2); c.value = t; c.fill = fill(f); c.font = { color: { argb: tx } }; });
+    wd.getCell(lg + 5, 2).value = 'Trắc nghiệm: chữ cái HS chọn theo đề gốc (khi đề xáo phương án, hệ thống đã quy đổi về đề gốc). Đúng–Sai: Đ/S của từng ý a, b, c, d.'; wd.getCell(lg + 5, 2).font = { italic: true, size: 9.5, color: { argb: 'FF64748B' } };
+  }
+  // ---- Sheet 3: Thống kê câu hỏi
+  if (o.Q) {
+    const wq = wb.addWorksheet('Thống kê câu hỏi', { views: [{ state: 'frozen', ySplit: 5 }] });
+    const H = ['Câu', 'Dạng', 'Mức độ', 'Chủ đề', 'Đáp án', 'Số HS làm', 'Đúng', 'Sai', 'Bỏ trống', 'Tỉ lệ đúng', 'Chọn A', 'Chọn B', 'Chọn C', 'Chọn D', 'Độ khó p', 'Độ phân biệt D', 'Nhận xét'];
+    titleBlock(wq, 'THỐNG KÊ THEO CÂU HỎI', H.length); headRow(wq, 5, H);
+    [6, 6, 9, 28, 10, 9, 7, 7, 8, 9, 7, 7, 7, 7, 9, 11, 34].forEach((w, i) => wq.getColumn(i + 1).width = w);
+    const N = info.length; const srt = [...info].filter(x => x.v != null).sort((a, b) => b.v - a.v); const g = Math.max(1, Math.round(srt.length * .27));
+    QS.forEach((q, k) => {
+      const st = info.map(x => x.qi[k]); const done = st.filter(z => z.st !== 'blank').length; const right = st.filter(z => z.st === 'right').length, wrong = st.filter(z => z.st === 'wrong' || z.st === 'partial').length, blank = N - done;
+      const frac = x => { const d = x.s.detail?.[q.id]; return d && d.score != null ? d.score / (d.max || 1) : 0; };
+      const p = N ? info.reduce((a, x) => a + frac(x), 0) / N : null;
+      const D = srt.length >= 6 ? srt.slice(0, g).reduce((a, x) => a + frac(x), 0) / g - srt.slice(-g).reduce((a, x) => a + frac(x), 0) / g : null;
+      const cnt = L => q.type === 'mc' ? st.filter(z => z.txt === L).length : '';
+      const note = p == null ? '' : p >= .9 ? 'Câu quá dễ' : p < .2 ? 'Câu quá khó – nên giảng lại / xem lại đề' : D != null && D < .2 ? 'Phân biệt kém – xem lại đáp án, phương án nhiễu' : p < .5 ? 'Nhiều HS sai – cần củng cố' : 'Đạt yêu cầu';
+      const v = [k + 1, QTYPE_S[q.type], q.level || '', q.topic || '', keyText(q), done, right, wrong, blank, p == null ? '' : p, cnt('A'), cnt('B'), cnt('C'), cnt('D'), p == null ? '' : Math.round(p * 100) / 100, D == null ? '' : Math.round(D * 100) / 100, note];
+      const row = wq.getRow(6 + k); v.forEach((val, j) => { const c = row.getCell(j + 1); c.value = val; c.border = border; c.alignment = { horizontal: j === 3 || j === 16 ? 'left' : 'center', vertical: 'middle', wrapText: j === 3 || j === 16 }; if (k % 2) c.fill = fill(C.zebra); });
+      row.getCell(10).numFmt = '0%'; if (p != null) { row.getCell(10).fill = fill(p >= .7 ? C.ok : p >= .4 ? C.part : C.bad); row.getCell(10).font = { bold: true, color: { argb: p >= .7 ? C.okTx : p >= .4 ? C.partTx : C.badTx } }; }
+      if (q.type === 'mc') { const ans = 'ABCD'[+q.answer]; 'ABCD'.split('').forEach((L, j) => { const c = row.getCell(11 + j); if (L === ans) { c.font = { bold: true, color: { argb: C.okTx } }; c.fill = fill(C.ok); } else if (N && cnt(L) / N >= .3) { c.font = { bold: true, color: { argb: C.badTx } }; } }); }
+    });
+    const nr = 8 + QS.length; wq.getCell(nr, 1).value = 'Ghi chú: Độ khó p = tỉ lệ điểm đạt được trên câu (0,3–0,8 là phù hợp). Độ phân biệt D = chênh lệch giữa nhóm 27% điểm cao và 27% điểm thấp (≥ 0,4 tốt; < 0,2 nên xem lại). Ô “Chọn A–D” tô xanh là đáp án đúng; số tô đỏ là phương án nhiễu được ≥ 30% HS chọn.'; wq.mergeCells(nr, 1, nr, H.length); wq.getCell(nr, 1).alignment = { wrapText: true }; wq.getRow(nr).height = 42; wq.getCell(nr, 1).font = { italic: true, size: 9.5, color: { argb: 'FF64748B' } };
+  }
+  // ---- Sheet 4: Tổng hợp & phổ điểm
+  if (o.T) {
+    const wt = wb.addWorksheet('Tổng hợp & phổ điểm'); titleBlock(wt, 'TỔNG HỢP KẾT QUẢ', 6); [26, 12, 12, 12, 12, 12].forEach((w, i) => wt.getColumn(i + 1).width = w);
+    const vs = info.map(x => x.v).filter(v => v != null).sort((a, b) => a - b); const n = vs.length; const mean = n ? vs.reduce((a, b) => a + b, 0) / n : 0; const med = n ? (n % 2 ? vs[(n - 1) / 2] : (vs[n / 2 - 1] + vs[n / 2]) / 2) : 0; const sd = n ? Math.sqrt(vs.reduce((a, b) => a + (b - mean) ** 2, 0) / n) : 0;
+    const total = new Set(info.map(x => x.s.userId)).size + notDone.length;
+    const kv = [['Sĩ số (được giao)', total], ['Đã nộp bài', new Set(info.map(x => x.s.userId)).size], ['Chưa nộp', notDone.length], ['Bài chờ chấm tự luận', info.filter(x => x.v == null).length], ['Điểm trung bình', n ? +mean.toFixed(2) : ''], ['Trung vị', n ? +med.toFixed(2) : ''], ['Độ lệch chuẩn', n ? +sd.toFixed(2) : ''], ['Cao nhất', n ? +vs[n - 1].toFixed(2) : ''], ['Thấp nhất', n ? +vs[0].toFixed(2) : ''], ['Tỉ lệ đạt (≥ 5)', n ? vs.filter(v => v >= 5).length / n : ''], ['Tỉ lệ khá giỏi (≥ 6,5)', n ? vs.filter(v => v >= 6.5).length / n : ''], ['Tỉ lệ giỏi (≥ 8)', n ? vs.filter(v => v >= 8).length / n : '']];
+    headRow(wt, 5, ['Chỉ số', 'Giá trị']); kv.forEach(([k, v], i) => { const row = wt.getRow(6 + i); row.getCell(1).value = k; row.getCell(2).value = v; [1, 2].forEach(j => { row.getCell(j).border = border; if (i % 2) row.getCell(j).fill = fill(C.zebra); }); row.getCell(2).alignment = { horizontal: 'center' }; row.getCell(2).font = { bold: true }; if (/Tỉ lệ/.test(k)) row.getCell(2).numFmt = '0.0%'; });
+    let y = 8 + kv.length; headRow(wt, y, ['Khoảng điểm', 'Số HS', 'Tỉ lệ', 'Biểu đồ']); wt.mergeCells(y, 4, y, 6);
+    const bins = Array.from({ length: 10 }, (_, i) => vs.filter(v => i === 9 ? v >= 9 : v >= i && v < i + 1).length); const mxb = Math.max(1, ...bins);
+    bins.forEach((b, i) => { const row = wt.getRow(y + 1 + i); row.getCell(1).value = `${i} – ${i === 9 ? '10' : '< ' + (i + 1)}`; row.getCell(2).value = b; row.getCell(3).value = n ? b / n : 0; row.getCell(3).numFmt = '0%'; wt.mergeCells(y + 1 + i, 4, y + 1 + i, 6); row.getCell(4).value = '█'.repeat(Math.round(b / mxb * 30)); row.getCell(4).font = { color: { argb: i < 5 ? 'FFE11D48' : i < 8 ? 'FFF59E0B' : 'FF16A34A' } }; [1, 2, 3, 4].forEach(j => row.getCell(j).border = border); [2, 3].forEach(j => row.getCell(j).alignment = { horizontal: 'center' }); });
+    y += 13; headRow(wt, y, ['Xếp loại', 'Số HS', 'Tỉ lệ']); ['Giỏi', 'Khá', 'Trung bình', 'Yếu', 'Kém'].forEach((t, i) => { const k = vs.filter(v => rankOf(v) === t).length; const row = wt.getRow(y + 1 + i); row.getCell(1).value = t; row.getCell(2).value = k; row.getCell(3).value = n ? k / n : 0; row.getCell(3).numFmt = '0%'; [1, 2, 3].forEach(j => { row.getCell(j).border = border; if (j > 1) row.getCell(j).alignment = { horizontal: 'center' }; }); });
+    y += 8; const byC = {}; info.forEach(x => { if (x.v == null) return; (byC[x.s.classId] = byC[x.s.classId] || []).push(x.v); });
+    if (Object.keys(byC).length > 1 || !o.cls) { headRow(wt, y, ['Lớp', 'Số bài', 'Điểm TB', 'Cao nhất', 'Thấp nhất', 'Tỉ lệ ≥ 5']); Object.entries(byC).sort((a, b) => cname(a[0]).localeCompare(cname(b[0]), 'vi')).forEach(([cid, a], i) => { const row = wt.getRow(y + 1 + i); [cname(cid) || '(không lớp)', a.length, +(a.reduce((p, q) => p + q, 0) / a.length).toFixed(2), +Math.max(...a).toFixed(2), +Math.min(...a).toFixed(2), a.filter(v => v >= 5).length / a.length].forEach((val, j) => { const c = row.getCell(j + 1); c.value = val; c.border = border; if (j) c.alignment = { horizontal: 'center' }; }); row.getCell(6).numFmt = '0%'; }); }
+  }
+  const buf = await wb.xlsx.writeBuffer();
+  download(`Bang_diem_${noAcc(ex.title).replace(/[^\w]+/g, '_').slice(0, 60)}${o.cls ? '_' + noAcc(cname(o.cls)).replace(/\W+/g, '') : ''}.xlsx`, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  toast('Đã xuất file Excel', 'ok');
+}
+
 VIEWS.examResults = async (el, p) => {
   const ex = await Store.get('exams', p.id); if (!ex) { el.innerHTML = emptyBox('x', 'Không tìm thấy đề'); return; }
   if (ME.role !== 'admin' && ex.createdBy !== ME.id) { el.innerHTML = emptyBox('shield', 'Chỉ giáo viên ra đề mới xem được kết quả'); return; }
@@ -2829,13 +2975,14 @@ VIEWS.examResults = async (el, p) => {
   const avg = sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : null;
   const bins = Array(10).fill(0); sc.forEach(v => bins[Math.min(9, Math.floor(v))]++); const mx = Math.max(1, ...bins);
   const items = ex.questions.map((q, i) => { const ds = L.map(s => s.detail?.[q.id]).filter(Boolean); let r; if (q.type === 'es') { const g = ds.filter(d => d.score != null); r = g.length ? g.reduce((t, d) => t + d.score / d.max, 0) / g.length : null; } else r = ds.length ? ds.filter(d => d.correct).length / ds.length : null; return { q, i, r }; });
-  el.innerHTML = `<div class="pagebar"><button class="btn ghost" data-go="exams">${ic('left', 16)} Danh sách đề</button><h2 style="font-size:19px">${esc(ex.title)}</h2><span class="sp"></span><button class="btn" id="bRegrade" title="Chấm lại toàn bộ theo đáp án hiện tại của đề">${ic('refresh', 16)} Chấm lại</button><button class="btn" id="bCsv">${ic('download', 16)} Xuất Excel (CSV)</button><button class="btn" data-go="examEdit" data-p="${P({ id: ex.id })}">${ic('edit', 16)} Sửa đề</button></div>
+  el.innerHTML = `<div class="pagebar"><button class="btn ghost" data-go="exams">${ic('left', 16)} Danh sách đề</button><h2 style="font-size:19px">${esc(ex.title)}</h2><span class="sp"></span><button class="btn" id="bRegrade" title="Chấm lại toàn bộ theo đáp án hiện tại của đề">${ic('refresh', 16)} Chấm lại</button><button class="btn pri" id="bXls">${ic('download', 16)} Xuất Excel thống kê</button><button class="btn ghost sm" id="bCsv" title="Bảng điểm đơn giản dạng CSV">CSV</button><button class="btn" data-go="examEdit" data-p="${P({ id: ex.id })}">${ic('edit', 16)} Sửa đề</button></div>
   <div class="stats" style="margin-top:0"><div class="stat"><div class="k">Đã nộp</div><div class="v">${L.length}${ex.kind === 'class' ? `<small> / ${L.length + notDone.length}</small>` : ''}</div></div><div class="stat"><div class="k">Điểm trung bình (thang 10)</div><div class="v">${avg == null ? '—' : fmtNum(avg)}</div></div><div class="stat"><div class="k">Cao nhất / thấp nhất</div><div class="v">${sc.length ? fmtNum(Math.max(...sc)) + ' / ' + fmtNum(Math.min(...sc)) : '—'}</div></div><div class="stat"><div class="k">Chờ chấm tự luận</div><div class="v">${L.filter(s => s.pending).length}</div></div></div>
   <div class="grid2 gap"><div class="card"><h3>${ic('chart')} Phổ điểm (thang 10)</h3><div class="hist">${bins.map((b, i) => `<div><em>${b || ''}</em><i style="height:${b / mx * 100}%"></i>${i}–${i + 1}</div>`).join('')}</div></div>
   <div class="card"><h3>${ic('target')} Tỉ lệ làm đúng theo câu</h3><div style="max-height:200px;overflow:auto">${items.map(({ q, i, r }) => `<div class="ibar"><span style="width:92px" class="small"><b>Câu ${i + 1}</b> <span class="muted">${{ mc: 'TN', tf: 'ĐS', sa: 'TLN', es: 'TL' }[q.type]}</span></span><div class="bar"><i style="width:${(r || 0) * 100}%;background:${r == null ? '#ccc' : r >= .7 ? 'var(--ok)' : r >= .4 ? 'var(--acc)' : 'var(--bad)'}"></i></div><span style="width:44px;text-align:right" class="small">${r == null ? '—' : Math.round(r * 100) + '%'}</span></div>`).join('')}</div></div></div>
-  <div class="card gap" style="padding:0"><div class="tblwrap" style="border:0"><table class="tbl"><thead><tr><th>#</th><th>Học sinh</th><th>Lớp</th><th>Điểm</th><th>TN đúng</th><th>Thời gian</th><th>Rời trang</th><th>Nộp lúc</th><th></th></tr></thead><tbody>
-  ${subs.length ? subs.map((s, i) => `<tr ${latest[s.userId] !== s ? 'style="opacity:.6"' : ''}><td>${i + 1}</td><td><b>${esc(s.userName)}</b>${latest[s.userId] !== s ? ' <span class="pill xs">lượt cũ</span>' : ''}</td><td>${esc(cname(s.classId))}</td><td>${s.pending ? `<span class="pill warn">${fmtNum(s.score)} + TL</span>` : `<b>${fmtNum(s.score)}</b>/${fmtNum(s.outOf)}`}</td><td>${s.nRight}/${s.nAuto}</td><td>${fmtDur(s.submittedAt - s.startedAt)}</td><td>${s.tab ? `<span class="pill bad">${s.tab}</span>` : '0'}</td><td class="small">${fmtDate(s.submittedAt)}</td><td><button class="btn sm ${s.pending ? 'pri' : ''}" data-go="result" data-p="${P({ id: s.id })}">${s.pending ? 'Chấm' : 'Xem'}</button> <button class="btn sm danger" data-delsub="${s.id}" title="Xoá bài nộp (cho làm lại)">${ic('trash', 14)}</button></td></tr>`).join('') : `<tr><td colspan="9" class="center muted" style="padding:30px">Chưa có bài nộp</td></tr>`}
-  ${notDone.map(u => `<tr style="background:#fffaf3"><td></td><td>${esc(u.name)}</td><td>${esc(cname(u.classId))}</td><td colspan="6"><span class="pill warn">Chưa làm bài</span></td></tr>`).join('')}</tbody></table></div></div>`;
+  <div class="card gap" style="padding:0"><div class="tblwrap" style="border:0"><table class="tbl"><thead><tr><th>#</th><th>Học sinh</th><th>Lớp</th><th>Điểm</th><th>Đúng / sai / trống</th><th>Sai câu</th><th>Thời gian</th><th>Rời trang</th><th>Nộp lúc</th><th></th></tr></thead><tbody>
+  ${subs.length ? subs.map((s, i) => `<tr ${latest[s.userId] !== s ? 'style="opacity:.6"' : ''}><td>${i + 1}</td><td><b>${esc(s.userName)}</b>${latest[s.userId] !== s ? ' <span class="pill xs">lượt cũ</span>' : ''}</td><td>${esc(cname(s.classId))}</td><td>${s.pending ? `<span class="pill warn">${fmtNum(s.score)} + TL</span>` : `<b>${fmtNum(s.score)}</b>/${fmtNum(s.outOf)}`}</td>${(() => { const qi = ex.questions.map(q => subQInfo(s, q)); const w = ex.questions.map((q, k) => qi[k].st === 'wrong' || qi[k].st === 'partial' ? k + 1 : '').filter(Boolean); return `<td class="small"><span style="color:var(--ok);font-weight:700">${qi.filter(z => z.st === 'right').length}</span> / <span style="color:var(--bad);font-weight:700">${w.length}</span> / <span class="muted">${qi.filter(z => z.st === 'blank').length}</span></td><td class="small" style="max-width:180px">${w.length ? w.join(', ') : '—'}</td>`; })()}<td>${fmtDur(s.submittedAt - s.startedAt)}</td><td>${s.tab ? `<span class="pill bad">${s.tab}</span>` : '0'}</td><td class="small">${fmtDate(s.submittedAt)}</td><td><button class="btn sm ${s.pending ? 'pri' : ''}" data-go="result" data-p="${P({ id: s.id })}">${s.pending ? 'Chấm' : 'Xem'}</button> <button class="btn sm danger" data-delsub="${s.id}" title="Xoá bài nộp (cho làm lại)">${ic('trash', 14)}</button></td></tr>`).join('') : `<tr><td colspan="9" class="center muted" style="padding:30px">Chưa có bài nộp</td></tr>`}
+  ${notDone.map(u => `<tr style="background:#fffaf3"><td></td><td>${esc(u.name)}</td><td>${esc(cname(u.classId))}</td><td colspan="7"><span class="pill warn">Chưa làm bài</span></td></tr>`).join('')}</tbody></table></div></div>`;
+  $('#bXls').onclick = () => exportResultsModal(ex, subsAll, users, classes, myCls);
   $('#bCsv').onclick = () => {
     const rows = [['STT', 'Họ và tên', 'Lớp', 'Điểm', 'Thang điểm', 'Số câu TN đúng', 'Tổng câu TN', 'Thời gian làm (phút)', 'Số lần rời trang', 'Nộp lúc', 'Ghi chú']];
     L.forEach((s, i) => rows.push([i + 1, s.userName, cname(s.classId), fmtNum(s.score), fmtNum(s.outOf), s.nRight, s.nAuto, fmtNum((s.submittedAt - s.startedAt) / 60000), s.tab || 0, fmtDate(s.submittedAt), s.pending ? 'Chờ chấm tự luận' : '']));
@@ -3261,7 +3408,7 @@ function libListHTML(L, subs, classes) {
 /* =====================================================================
    ĐỀ CƯƠNG ÔN TẬP – theo khối, loại kì kiểm tra, tỉnh/thành (thi vào 10)
    ===================================================================== */
-const olVisible = (d, u) => d.published !== false && (d.pub ? +d.grade === +(u.grade || d.grade) : (d.classes || []).includes(u.classId));
+const olVisible = (d, u) => d.published !== false && (!d.restricted || (d.classes || []).includes(u.classId) || (d.pub && +d.grade === +u.grade)); // mặc định mọi người đăng nhập đều xem được
 const olBucket = (d, g, cat, prov) => +d.grade === +g && (d.cat || 'gk1') === cat && (cat !== 'ts10' || !prov || (d.province || '') === prov);
 const olQs = d => (d.body ? parseQuestions(d.body) : []).filter(q => q.type !== 'es' && usableQ(q));
 async function pdfPagesToImages(f, onp) {
@@ -3283,7 +3430,8 @@ async function olEditModal(base, done) {
     <div class="row small" id="oPdfOpt" style="margin-top:-4px"><span class="muted">Nếu chọn file PDF:</span><label><input type="radio" name="oPm" value="img" checked> Giữ nguyên trình bày (ảnh từng trang)</label><label><input type="radio" name="oPm" value="txt"> Trích chữ để sửa được</label></div>
     <div id="oPages" class="small" style="${d.pages.length ? '' : 'display:none'}"></div>
     <div class="editor" style="margin-top:6px"><div><div class="tb"></div><textarea id="oTx" class="inp mono" style="min-height:300px" placeholder="Nội dung đề cương: lí thuyết, dạng bài, bài tập… Công thức viết trong $...$. Câu hỏi viết theo dạng “Câu 1. … A. … Đáp án: …” thì học sinh làm được trắc nghiệm trực tuyến.">${esc(d.body || '')}</textarea><div class="row" style="margin-top:8px"><button class="btn sm" id="oAuto">${ic('wand', 15)} Tự nhận công thức</button><button class="btn sm" id="oAI">${ic('sparkles', 15)} AI chuẩn hoá</button><span class="sp"></span><span class="small muted" id="oCnt"></span></div></div><div class="pv" id="oPv"></div></div>
-    <div class="fld" style="margin-top:10px"><label>Giao cho lớp (có thể để trống – lưu vào thư viện, giao sau)</label><div class="chips" id="oC">${classes.map(c => `<label class="chipb"><input type="checkbox" value="${c.id}" ${(d.classes || []).includes(c.id) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('') || '<span class="small muted">Chưa có lớp</span>'}${ME.role === 'admin' ? `<label class="chipb"><input type="checkbox" id="oPub" ${d.pub ? 'checked' : ''}> Mọi học sinh khối ${d.grade}</label>` : ''}</div></div>
+    <label class="small" style="display:block;margin-top:10px"><input type="checkbox" id="oRs" ${d.restricted ? 'checked' : ''}> Chỉ học sinh các lớp được chọn dưới đây mới xem được <span class="muted">(bỏ tích = mọi học sinh, giáo viên đăng nhập đều xem được – mặc định)</span></label>
+    <div class="fld" style="margin-top:6px"><label>Lớp được giao (đánh dấu “đề cương của lớp”)</label><div class="chips" id="oC">${classes.map(c => `<label class="chipb"><input type="checkbox" value="${c.id}" ${(d.classes || []).includes(c.id) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('') || '<span class="small muted">Chưa có lớp</span>'}${ME.role === 'admin' ? `<label class="chipb"><input type="checkbox" id="oPub" ${d.pub ? 'checked' : ''}> Mọi học sinh khối ${d.grade}</label>` : ''}</div></div>
     <div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="oSave">${ic('check', 16)} Lưu đề cương</button></div>`, { wide: true, sticky: true });
   const ta = m.querySelector('#oTx'); let NAME = '';
   const showPages = () => { const b = m.querySelector('#oPages'); b.style.display = d.pages.length ? '' : 'none'; b.innerHTML = d.pages.length ? `<div class="row" style="gap:6px;margin:6px 0"><span class="pill pri">${d.pages.length} trang PDF (giữ nguyên trình bày)</span><button class="btn sm ghost danger" id="oPx">${ic('x', 14)} Bỏ các trang này</button></div><div class="olthumbs">${d.pages.map(id => `<img data-img="${id}" alt="">`).join('')}</div>` : ''; const x = b.querySelector('#oPx'); if (x) x.onclick = () => { d.pages = []; showPages(); }; };
@@ -3311,8 +3459,9 @@ async function olEditModal(base, done) {
     if (!ta.value.trim() && !d.pages.length) throw new Error('Đề cương đang trống – hãy chọn file Word/PDF hoặc gõ nội dung.');
     const title = m.querySelector('#oTi').value.trim() || NAME || `Đề cương ${MXCAT_NAME[d.cat]} – Toán ${d.grade}`;
     const cls = [...m.querySelectorAll('#oC input[value]:checked')].map(x => x.value);
-    const doc = { ...d, id: d.id || uid(), title, body: ta.value, pages: d.pages, classes: cls, pub: !!m.querySelector('#oPub')?.checked, published: d.published !== false, updatedAt: Date.now(), createdAt: d.createdAt || Date.now(), createdBy: d.createdBy || ME.id, createdByName: d.createdByName || ME.name };
-    await Store.put('outlines', doc); m.remove(); toast(`Đã lưu đề cương “${title}”${cls.length || doc.pub ? ' và giao cho học sinh' : ' vào thư viện'}`, 'ok'); done && done();
+    const restricted = m.querySelector('#oRs').checked; if (restricted && !cls.length && !m.querySelector('#oPub')?.checked) throw new Error('Đã chọn “chỉ lớp được chọn” – hãy tích ít nhất một lớp.');
+    const doc = { ...d, id: d.id || uid(), title, body: ta.value, pages: d.pages, classes: cls, restricted, pub: !!m.querySelector('#oPub')?.checked, published: d.published !== false, updatedAt: Date.now(), createdAt: d.createdAt || Date.now(), createdBy: d.createdBy || ME.id, createdByName: d.createdByName || ME.name };
+    await Store.put('outlines', doc); m.remove(); toast(`Đã lưu đề cương “${title}”${restricted ? ' – chỉ lớp được chọn xem được' : ' – mọi người đăng nhập đều xem được'}`, 'ok'); done && done();
   });
 }
 function olShow(body, ans) {
@@ -3354,18 +3503,19 @@ async function olAssign(d, done) {
 function olCardHTML(d, classes, teacher) {
   const own = ME.role === 'admin' || d.createdBy === ME.id; const nq = olQs(d).length;
   const cl = d.pub ? 'Cả khối' : (d.classes || []).map(id => classes.find(c => c.id === id)?.name).filter(Boolean).join(', ');
-  return `<div class="ecard"><div class="meta"><span class="pill pri">${d.pages && d.pages.length ? d.pages.length + ' trang PDF' : 'Word / văn bản'}</span>${nq ? `<span class="pill ok">${nq} câu luyện tập</span>` : ''}${teacher ? (cl ? `<span class="pill ok">${esc(cl)}</span>` : '<span class="pill warn">Chưa giao</span>') : ''}${teacher && !own ? `<span class="pill">${esc(d.createdByName || 'GV khác')}</span>` : ''}</div><h4>${esc(d.title)}</h4><div class="small muted">${d.province ? esc(d.province) + ' · ' : ''}${teacher ? '' : esc(d.createdByName || '') + ' · '}cập nhật ${new Date(d.updatedAt || d.createdAt).toLocaleDateString('vi-VN')}</div>
+  return `<div class="ecard"><div class="meta"><span class="pill pri">${d.pages && d.pages.length ? d.pages.length + ' trang PDF' : 'Word / văn bản'}</span>${nq ? `<span class="pill ok">${nq} câu luyện tập</span>` : ''}${teacher ? (d.restricted ? `<span class="pill warn">${ic('lock', 11)} Chỉ lớp: ${esc(cl || '—')}</span>` : `<span class="pill ok">Mọi người xem được</span>${cl ? `<span class="pill">${esc(cl)}</span>` : ''}`) : ''}${teacher && !own ? `<span class="pill">${esc(d.createdByName || 'GV khác')}</span>` : ''}</div><h4>${esc(d.title)}</h4><div class="small muted">${d.province ? esc(d.province) + ' · ' : ''}${teacher ? '' : esc(d.createdByName || '') + ' · '}cập nhật ${new Date(d.updatedAt || d.createdAt).toLocaleDateString('vi-VN')}</div>
     <div class="acts"><button class="btn sm pri" data-oread="${d.id}">${ic('eye', 15)} Xem đề cương</button>${teacher ? `<button class="btn sm" data-oasg="${d.id}">${ic('send', 15)} Giao lớp</button>${own ? `<button class="btn sm" data-oedit="${d.id}" title="Sửa">${ic('edit', 15)}</button><button class="btn sm danger" data-odel="${d.id}" title="Xoá">${ic('trash', 15)}</button>` : ''}` : ''}</div></div>`;
 }
 VIEWS.outline = async (el, p) => {
   const teacher = ME.role !== 'student';
-  const g = teacher ? +(p.g || ME.grade || 8) : +(ME.grade || p.g || 8);
-  const all = (await Store.all('outlines')).filter(d => teacher ? (ME.role === 'admin' || d.createdBy === ME.id || !d.copyOf) : olVisible(d, ME));
+  const g = +(p.g || ME.grade || 8);
+  const raw = await Store.all('outlines'); const ids = new Set(raw.map(d => d.id));
+  const all = raw.filter(d => teacher ? (ME.role === 'admin' || d.createdBy === ME.id || !d.copyOf) : olVisible(d, ME) && !(d.copyOf && ids.has(d.copyOf) && olVisible(raw.find(x => x.id === d.copyOf), ME)));
   const classes = teacher ? await Store.all('classes') : [];
   const cats = mxCatsFor(g); const cnt = (k, pv) => all.filter(d => olBucket(d, g, k, pv)).length;
   const cat = p.cat || (teacher ? 'gk1' : (cats.find(([k]) => cnt(k)) || ['gk1'])[0]);
   let prov = p.prov ?? (teacher ? '' : lsGet('olprov') || ''); if (!teacher && p.prov != null) lsSet('olprov', prov);
-  const gradeBar = teacher ? `<div class="tabs">${[6, 7, 8, 9].map(k => `<button class="${k === g ? 'on' : ''}" data-go="outline" data-p="${P({ g: k, cat: k !== 9 && cat === 'ts10' ? 'gk1' : cat })}">Khối ${k}</button>`).join('')}</div>` : `<div class="small muted">Đề cương ôn tập môn Toán ${g} do thầy cô giao cho lớp em</div>`;
+  const gradeBar = true ? `<div class="tabs">${[6, 7, 8, 9].map(k => `<button class="${k === g ? 'on' : ''}" data-go="outline" data-p="${P({ g: k, cat: k !== 9 && cat === 'ts10' ? 'gk1' : cat })}">Khối ${k}</button>`).join('')}</div>` : `<div class="small muted">Đề cương ôn tập môn Toán ${g} do thầy cô giao cho lớp em</div>`;
   const catBar = `<div class="cattabs">${cats.map(([k, n]) => `<button class="${k === cat ? 'on' : ''}" data-go="outline" data-p="${P({ g, cat: k })}">${k === 'ts10' ? ic('award', 15) + ' ' : ''}${n}${cnt(k) ? ` <span class="cnt">${cnt(k)}</span>` : ''}</button>`).join('')}</div>`;
   const head = `<div class="pagebar">${gradeBar}<span class="sp"></span>${teacher ? `<button class="btn pri" data-onew>${ic('upload', 16)} Đưa đề cương Word / PDF</button>` : ''}</div>` + catBar;
   if (cat === 'ts10' && teacher && !prov) {
