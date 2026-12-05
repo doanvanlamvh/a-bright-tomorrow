@@ -1388,6 +1388,7 @@ async function docxBlocks(arrayBuffer, saveImage) {
     const f = await file(rid); if (!f) return '';
     let ext = (f.name.split('.').pop() || '').toLowerCase();
     if (!IMG_EXT[ext]) { const d = f.data; const h = n => d[n]; if (h(0) === 0x89 && h(1) === 0x50) ext = 'png'; else if (h(0) === 0xFF && h(1) === 0xD8) ext = 'jpg'; else if (h(0) === 0x47 && h(1) === 0x49) ext = 'gif'; else if (h(0) === 0x42 && h(1) === 0x4D) ext = 'bmp'; else if ((h(0) === 0xD7 && h(1) === 0xCD) || (h(0) === 1 && h(1) === 0 && h(2) === 9)) ext = 'wmf'; else if (h(0) === 1 && h(40) === 0x20 && h(41) === 0x45) ext = 'emf'; }
+    if ((ext === 'emf' || ext === 'wmf') && !IMG_EXT[ext]) { try { const du = await metaToDataURL(f.data, ext, size); const id = await saveImage(du); st.img++; return `\n![hình](img:${id})\n`; } catch (e) { console.warn('EMF/WMF', e); } }
     if (!IMG_EXT[ext]) { st.imgSkip++; return ` [ảnh ${ext.toUpperCase()} chưa hiển thị được] `; }
     let b = ''; for (let i = 0; i < f.data.length; i += 0x8000) b += String.fromCharCode.apply(null, f.data.subarray(i, i + 0x8000));
     const id = await saveImage(`data:${IMG_EXT[ext]};base64,${btoa(b)}`); st.img++;
@@ -1414,7 +1415,7 @@ async function docxBlocks(arrayBuffer, saveImage) {
     if (pr) { const u = kids(pr).find(c => c.nodeName === 'w:u'); const col = kids(pr).find(c => c.nodeName === 'w:color'); const hl = kids(pr).find(c => c.nodeName === 'w:highlight'); mark = (u && attr(u, 'w:val') !== 'none') || (col && /^(FF0000|C00000|E00000|FF0000|EE0000|D00000|FF3333)$/i.test(attr(col, 'w:val') || '')) || !!hl; }
     for (const c of kids(r)) {
       const n = c.nodeName;
-      if (n === 'w:t') { let t = c.textContent; if (mark && /^\s*[A-D](\.|\)|\s*$)/.test(t) && !ctx.marked) { t = t.replace(/^(\s*)([A-D])/, '$1*$2'); ctx.marked = true; } out += t; }
+      if (n === 'w:t') { let t = c.textContent; if (mark && /^\s*[A-Da-d](\.|\)|\s*$)/.test(t) && !ctx.marked && (/^\s*[A-D]/.test(t) || !String((ctx.pre || '') + out).trim())) { t = t.replace(/^(\s*)([A-Da-d])/, '$1*$2'); ctx.marked = true; } out += t; }
       else if (n === 'w:tab' || n === 'w:ptab') out += '\t';
       else if (n === 'w:br' || n === 'w:cr') out += '\n';
       else if (n === 'w:sym') { const code = parseInt(attr(c, 'w:char') || '0', 16); const t = mtCharTex(code < 0xF000 && /Symbol/i.test(attr(c, 'w:font') || '') ? code + 0xF000 : code); out += t ? (/^[\\^]/.test(t) ? '$' + t + '$' : t) : ''; }
@@ -1431,13 +1432,13 @@ async function docxBlocks(arrayBuffer, saveImage) {
       for (const c of kids(el)) {
         const n = c.nodeName;
         if (n === 'w:pPr' || n === 'w:del' || n === 'w:rPr' || n === 'w:proofErr' || n === 'w:bookmarkStart' || n === 'w:bookmarkEnd') continue;
-        if (n === 'w:r') out += await runText(c, ctx);
+        if (n === 'w:r') { ctx.pre = out; out += await runText(c, ctx); }
         else if (n === 'm:oMath' || n === 'm:oMathPara') { st.omml++; const t = ommlTex(c).trim(); out += n === 'm:oMathPara' ? `$$${t}$$` : `$${t}$`; }
         else await walk(c);
       }
     }
     await walk(p);
-    return out.replace(/ /g, ' ').replace(/[ ]+\n/g, '\n');
+    return out.normalize('NFC').replace(/ /g, ' ').replace(/[ ]+\n/g, '\n');
   }
   // Đánh số tự động của Word (Câu 1., a), A. …) → chèn thành chữ
   const NUM = { abs: {}, num: {}, sty: {}, cnt: {}, used: {} };
@@ -1517,7 +1518,7 @@ function splitExams(blocks) {
       if (!cur.meta.title) { const tl = first.split('\n').find(x => /^\s*(DE\s+(KIEM TRA|THI|KHAO SAT|ON TAP|CUOI|GIUA)|KIEM TRA|BAI KIEM TRA)/.test(noAcc(x).toUpperCase())); if (tl) cur.meta.title = tl.trim().replace(/\s+/g, ' '); }
       if (/^\W*HET\W*$/.test(na.replace(/\s/g, '')) || /-{2,}\s*HET\s*-{2,}|={2,}\s*HET/.test(na)) { mode = 'after'; continue; }
     }
-    if (/^\s*(DAP AN|HUONG DAN CHAM|HDC\b|BANG DAP AN)/.test(na) && hasQ()) { mode = 'key'; continue; }
+    if (/^\s*(DAP AN|HUONG DAN CHAM|HDC\b|BANG DAP AN)/.test(na) && hasQ() && !(mode === 'exam' && /^\s*dap an\s*:\s*\S/i.test(na) && !/^\s*dap an\s*:\s*(phan\b|va\b|de\b)/i.test(na))) { mode = 'key'; continue; }
     if (mode === 'exam') { if (texts) cur.lines.push(...texts[0].split('\n')); else cur.lines.push(...tblToLines(b.rows)); }
     else if (mode === 'key' || mode === 'after') { if (b.t === 'tbl') cur.key.push(...b.rows); else cur.keyText.push(b.text); if (/DAP AN|HUONG DAN/.test(na)) mode = 'key'; }
   }
@@ -1582,6 +1583,129 @@ function partScoring(lines) {
     const c = na.match(/moi cau (?:tra loi )?dung[^\d]{0,15}([\d]+(?:[.,]\d+)?)/); if (c && (sec === 'mc' || sec === 'sa')) set[sec] = +c[1].replace(',', '.');
   }
   return set;
+}
+// Ảnh EMF/WMF (hình vẽ dán từ GeoGebra, Sketchpad, Word cũ…) → PNG để trình duyệt hiển thị được
+// Trình vẽ EMF tối giản (các lệnh GDI thường gặp trong hình vẽ dán vào Word: GeoGebra, Sketchpad, Word, MathType…) → canvas
+function emfToCanvas(u8, maxW = 800) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength); const N = u8.byteLength;
+  const i32 = o => dv.getInt32(o, true), u32 = o => dv.getUint32(o, true), i16 = o => dv.getInt16(o, true), f32 = o => dv.getFloat32(o, true);
+  if (u32(0) !== 1 || u32(40) !== 0x464D4520) throw new Error('Không phải EMF');
+  let bl = i32(8), bt = i32(12), br = i32(16), bb = i32(20);
+  if (br <= bl || bb <= bt) { const fl = i32(24), ft = i32(28), fr = i32(32), fb = i32(36); const devW = i32(72), devH = i32(76), mmW = i32(80), mmH = i32(84); bl = fl / 100 * devW / mmW; bt = ft / 100 * devH / mmH; br = fr / 100 * devW / mmW; bb = fb / 100 * devH / mmH; }
+  const W = Math.max(1, br - bl + 1), H = Math.max(1, bb - bt + 1); const k = Math.min(3, Math.max(1, maxW / W));
+  const cv = document.createElement('canvas'); cv.width = Math.round(W * k); cv.height = Math.round(H * k);
+  const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+  const col = c => `rgb(${c & 255},${(c >> 8) & 255},${(c >> 16) & 255})`;
+  const STOCK = { 0: { t: 'b', s: 0, c: 0xFFFFFF }, 1: { t: 'b', s: 0, c: 0xC0C0C0 }, 2: { t: 'b', s: 0, c: 0x808080 }, 3: { t: 'b', s: 0, c: 0x404040 }, 4: { t: 'b', s: 0, c: 0 }, 5: { t: 'b', s: 1 }, 6: { t: 'p', s: 0, w: 0, c: 0xFFFFFF }, 7: { t: 'p', s: 0, w: 0, c: 0 }, 8: { t: 'p', s: 5 } };
+  const objs = {};
+  let S = { mm: 1, wo: [0, 0], we: [1, 1], vo: [0, 0], ve: [1, 1], wt: [1, 0, 0, 1, 0, 0], pen: STOCK[7], brush: STOCK[0], font: { h: 12, w: 400, it: 0, face: 'Arial', esc: 0 }, tc: 0, ta: 0, bkm: 2, fill: 'evenodd', cp: [0, 0] };
+  const stack = [];
+  const mat = () => { // logical → canvas
+    let sx = 1, sy = 1, ox = 0, oy = 0;
+    if (S.mm === 7 || S.mm === 8) { sx = S.ve[0] / (S.we[0] || 1); sy = S.ve[1] / (S.we[1] || 1); if (S.mm === 7) { const a = Math.min(Math.abs(sx), Math.abs(sy)); sx = Math.sign(sx) * a; sy = Math.sign(sy) * a; } ox = S.vo[0] - S.wo[0] * sx; oy = S.vo[1] - S.wo[1] * sy; }
+    const [a, b, c, d, e, f] = S.wt; // device = V(W(p))
+    return [k * sx * a, k * sy * b, k * sx * c, k * sy * d, k * (sx * e + ox - bl), k * (sy * f + oy - bt)];
+  };
+  const apply = () => { const m = mat(); g.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]); return m; };
+  const scale = m => Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
+  let inPath = false; const P = new Path2D(); let path = null;
+  const strokeFill = (p, doFill = true, doStroke = true) => {
+    const m = apply();
+    if (doFill && S.brush && S.brush.s === 0) { g.fillStyle = col(S.brush.c); g.fill(p, S.fill); }
+    if (doStroke && S.pen && (S.pen.s & 15) !== 5) { g.strokeStyle = col(S.pen.c); g.lineWidth = S.pen.w > 1 ? S.pen.w : 1 / scale(m) * k; const st = S.pen.s & 15; g.setLineDash(st === 1 ? [6 / scale(m) * k, 3 / scale(m) * k] : st === 2 ? [2 / scale(m) * k, 2 / scale(m) * k] : st === 3 ? [6, 2, 2, 2].map(x => x / scale(m) * k) : []); g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke(p); g.setLineDash([]); }
+  };
+  const cur = () => inPath ? path : new Path2D();
+  const pts16 = (o, n) => { const a = []; for (let i = 0; i < n; i++) a.push([i16(o + 4 * i), i16(o + 4 * i + 2)]); return a; };
+  const pts32 = (o, n) => { const a = []; for (let i = 0; i < n; i++) a.push([i32(o + 8 * i), i32(o + 8 * i + 4)]); return a; };
+  const poly = (pts, close, kind) => {
+    const p = cur(); if (!pts.length) return;
+    if (kind === 'to') { p.moveTo(S.cp[0], S.cp[1]); pts.forEach(q => p.lineTo(q[0], q[1])); }
+    else if (kind === 'bz' || kind === 'bzto') { let s = 0; if (kind === 'bz') { p.moveTo(pts[0][0], pts[0][1]); s = 1; } else p.moveTo(S.cp[0], S.cp[1]); for (let i = s; i + 2 < pts.length; i += 3) p.bezierCurveTo(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], pts[i + 2][0], pts[i + 2][1]); }
+    else { p.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) p.lineTo(pts[i][0], pts[i][1]); if (close) p.closePath(); }
+    S.cp = pts[pts.length - 1].slice();
+    if (!inPath) strokeFill(p, close, true);
+  };
+  let o = 0;
+  while (o + 8 <= N) {
+    const t = u32(o), sz = u32(o + 8 - 4); if (sz < 8 || o + sz > N) break; const R = o;
+    try {
+      switch (t) {
+        case 9: S.we = [i32(R + 8), i32(R + 12)]; break;
+        case 10: S.wo = [i32(R + 8), i32(R + 12)]; break;
+        case 11: S.ve = [i32(R + 8), i32(R + 12)]; break;
+        case 12: S.vo = [i32(R + 8), i32(R + 12)]; break;
+        case 17: S.mm = u32(R + 8); break;
+        case 18: S.bkm = u32(R + 8); break;
+        case 19: S.fill = u32(R + 8) === 2 ? 'nonzero' : 'evenodd'; break;
+        case 22: S.ta = u32(R + 8); break;
+        case 24: S.tc = u32(R + 8); break;
+        case 27: S.cp = [i32(R + 8), i32(R + 12)]; if (inPath) path.moveTo(S.cp[0], S.cp[1]); break;
+        case 54: { const x = i32(R + 8), y = i32(R + 12); if (inPath) path.lineTo(x, y); else { const p = new Path2D(); p.moveTo(S.cp[0], S.cp[1]); p.lineTo(x, y); strokeFill(p, false, true); } S.cp = [x, y]; break; }
+        case 33: stack.push({ ...S, wt: [...S.wt], cp: [...S.cp], wo: [...S.wo], we: [...S.we], vo: [...S.vo], ve: [...S.ve] }); break;
+        case 34: { let n = i32(R + 8); let s2 = null; if (n < 0) { while (n++ < 0 && stack.length) s2 = stack.pop(); } if (s2) S = s2; break; }
+        case 35: S.wt = [f32(R + 8), f32(R + 12), f32(R + 16), f32(R + 20), f32(R + 24), f32(R + 28)]; break;
+        case 36: { const x = [f32(R + 8), f32(R + 12), f32(R + 16), f32(R + 20), f32(R + 24), f32(R + 28)], md = u32(R + 32); const mul = (A, B) => [A[0] * B[0] + A[1] * B[2], A[0] * B[1] + A[1] * B[3], A[2] * B[0] + A[3] * B[2], A[2] * B[1] + A[3] * B[3], A[4] * B[0] + A[5] * B[2] + B[4], A[4] * B[1] + A[5] * B[3] + B[5]]; S.wt = md === 1 ? [1, 0, 0, 1, 0, 0] : md === 2 ? mul(x, S.wt) : md === 3 ? mul(S.wt, x) : x; break; }
+        case 37: { const h = u32(R + 8); const ob = h & 0x80000000 ? STOCK[h & 0x7fffffff] : objs[h]; if (ob) { if (ob.t === 'p') S.pen = ob; else if (ob.t === 'b') S.brush = ob; else if (ob.t === 'f') S.font = ob; } break; }
+        case 38: objs[u32(R + 8)] = { t: 'p', s: u32(R + 12), w: i32(R + 16), c: u32(R + 24) }; break;
+        case 39: objs[u32(R + 8)] = { t: 'b', s: u32(R + 12), c: u32(R + 16) }; break;
+        case 40: delete objs[u32(R + 8)]; break;
+        case 95: objs[u32(R + 8)] = { t: 'p', s: u32(R + 28) & 0xff, w: u32(R + 32), c: u32(R + 40), bs: u32(R + 36) }; if (objs[u32(R + 8)].bs === 1) objs[u32(R + 8)].s = 5; break;
+        case 82: { let face = ''; for (let i = 0; i < 32; i++) { const ch = dv.getUint16(R + 40 + 2 * i, true); if (!ch) break; face += String.fromCharCode(ch); } objs[u32(R + 8)] = { t: 'f', h: i32(R + 12), esc: i32(R + 20), w: i32(R + 28), it: u8[R + 32], face: face || 'Arial' }; break; }
+        case 42: case 43: case 44: { const l = i32(R + 8), tp = i32(R + 12), r = i32(R + 16), b = i32(R + 20); const p = cur(); if (t === 42) p.ellipse((l + r) / 2, (tp + b) / 2, Math.abs(r - l) / 2, Math.abs(b - tp) / 2, 0, 0, Math.PI * 2); else p.rect(l, tp, r - l, b - tp); if (!inPath) strokeFill(p, true, true); break; }
+        case 45: case 46: case 47: { const l = i32(R + 8), tp = i32(R + 12), r = i32(R + 16), b = i32(R + 20), x1 = i32(R + 24), y1 = i32(R + 28), x2 = i32(R + 32), y2 = i32(R + 36); const cx = (l + r) / 2, cy = (tp + b) / 2, rx = Math.abs(r - l) / 2, ry = Math.abs(b - tp) / 2; const a1 = Math.atan2((y1 - cy) / ry, (x1 - cx) / rx), a2 = Math.atan2((y2 - cy) / ry, (x2 - cx) / rx); const p = cur(); if (t === 47) p.moveTo(cx, cy); p.ellipse(cx, cy, rx, ry, 0, a1, a2, true); if (t !== 45) p.closePath(); if (!inPath) strokeFill(p, t !== 45, true); break; }
+        case 2: case 3: case 4: case 5: case 6: { const n = u32(R + 24); const pts = pts32(R + 28, n); poly(pts, t === 3, t === 2 ? 'bz' : t === 5 ? 'bzto' : t === 6 ? 'to' : 'l'); break; }
+        case 85: case 86: case 87: case 88: case 89: { const n = u32(R + 24); const pts = pts16(R + 28, n); poly(pts, t === 86, t === 85 ? 'bz' : t === 88 ? 'bzto' : t === 89 ? 'to' : 'l'); break; }
+        case 90: case 91: case 7: case 8: { const np = u32(R + 24); const cnts = []; for (let i = 0; i < np; i++) cnts.push(u32(R + 32 + 4 * i)); let q = R + 32 + 4 * np; const p = cur(); for (const c of cnts) { const pts = t >= 90 ? pts16(q, c) : pts32(q, c); q += c * (t >= 90 ? 4 : 8); if (!pts.length) continue; p.moveTo(pts[0][0], pts[0][1]); pts.slice(1).forEach(z => p.lineTo(z[0], z[1])); if (t === 91 || t === 8) p.closePath(); } if (!inPath) strokeFill(p, t === 91 || t === 8, true); break; }
+        case 59: inPath = true; path = new Path2D(); break;
+        case 60: inPath = false; break;
+        case 61: if (path) path.closePath(); break;
+        case 62: if (path) strokeFill(path, true, false); break;
+        case 63: if (path) strokeFill(path, true, true); break;
+        case 64: if (path) strokeFill(path, false, true); break;
+        case 76: { const x = i32(R + 24), y = i32(R + 28), w = i32(R + 32), h = i32(R + 36), rop = u32(R + 40), cb = u32(R + 84 - 0); const p = new Path2D(); p.rect(x, y, w, h); const m = apply(); if (rop === 0x00FF0062) { g.fillStyle = '#fff'; g.fill(p); } else if (rop === 0x00000042) { g.fillStyle = '#000'; g.fill(p); } else if (rop === 0x00F00021 && S.brush && S.brush.s === 0) { g.fillStyle = col(S.brush.c); g.fill(p); } break; }
+        case 81: { // STRETCHDIBITS
+          const xd = i32(R + 24), yd = i32(R + 28), offBmi = u32(R + 48), cbBmi = u32(R + 52), offBits = u32(R + 56), cxD = i32(R + 72), cyD = i32(R + 76);
+          const bw = i32(R + offBmi + 4), bh = i32(R + offBmi + 8), bpp = dv.getUint16(R + offBmi + 14, true), comp = u32(R + offBmi + 16); if (comp !== 0 && comp !== 3) break;
+          const ah = Math.abs(bh), stride = ((bw * bpp + 31) >> 5) << 2; const pal = []; const pc = u32(R + offBmi + 32) || (bpp <= 8 ? 1 << bpp : 0); for (let i = 0; i < pc; i++) { const q = R + offBmi + 40 + 4 * i; pal.push([u8[q + 2], u8[q + 1], u8[q]]); }
+          const id = g.createImageData(bw, ah);
+          for (let y = 0; y < ah; y++) { const row = R + offBits + (bh > 0 ? ah - 1 - y : y) * stride; for (let x = 0; x < bw; x++) { let r, gg, b; if (bpp === 24 || bpp === 32) { const q = row + x * (bpp / 8); b = u8[q]; gg = u8[q + 1]; r = u8[q + 2]; } else if (bpp === 8) [r, gg, b] = pal[u8[row + x]] || [0, 0, 0]; else if (bpp === 4) [r, gg, b] = pal[(u8[row + (x >> 1)] >> (x & 1 ? 0 : 4)) & 15] || [0, 0, 0]; else if (bpp === 1) [r, gg, b] = pal[(u8[row + (x >> 3)] >> (7 - (x & 7))) & 1] || [0, 0, 0]; else { r = gg = b = 255; } const z = (y * bw + x) * 4; id.data[z] = r; id.data[z + 1] = gg; id.data[z + 2] = b; id.data[z + 3] = 255; } }
+          const tc = document.createElement('canvas'); tc.width = bw; tc.height = ah; tc.getContext('2d').putImageData(id, 0, 0); apply(); g.drawImage(tc, xd, yd, cxD, cyD); break; }
+        case 84: case 83: { // EXTTEXTOUTW / A
+          const rx = i32(R + 36), ry = i32(R + 40), n = u32(R + 44), offS = u32(R + 48), offDx = u32(R + 72); if (!n) break;
+          let s = ''; for (let i = 0; i < n; i++) s += t === 84 ? String.fromCharCode(dv.getUint16(R + offS + 2 * i, true)) : String.fromCharCode(u8[R + offS + i]);
+          const m = mat(); const X = m[0] * rx + m[2] * ry + m[4], Y = m[1] * rx + m[3] * ry + m[5]; const sc = Math.sqrt(m[0] * m[0] + m[1] * m[1]) || 1, scy = Math.sqrt(m[2] * m[2] + m[3] * m[3]) || 1;
+          const F = S.font; const hpx = Math.abs(F.h || 12) * scy * (F.h > 0 ? .8 : 1);
+          g.setTransform(1, 0, 0, 1, 0, 0); g.save(); g.translate(X, Y); if (F.esc) g.rotate(-F.esc / 10 * Math.PI / 180);
+          g.font = `${F.it ? 'italic ' : ''}${F.w >= 600 ? 'bold ' : ''}${hpx}px "${F.face}", "Times New Roman", serif`; g.fillStyle = col(S.tc);
+          const ta = S.ta; g.textBaseline = (ta & 24) === 24 ? 'alphabetic' : (ta & 8) ? 'bottom' : 'top'; const hz = ta & 6; g.textAlign = hz === 6 ? 'center' : hz === 2 ? 'right' : 'left';
+          if (offDx && hz === 0) { let x = 0; for (let i = 0; i < n; i++) { g.fillText(s[i], x, 0); x += i32(R + offDx + 4 * i) * sc; } } else g.fillText(s, 0, 0);
+          g.restore(); break; }
+        case 14: o = N; break;
+      }
+    } catch (e) { console.warn('EMF record', t, e); }
+    o += sz;
+  }
+  return cv;
+}
+async function metaToDataURL(u8, ext, size) {
+  if (ext === 'emf') { const cv = emfToCanvas(u8); return cv.toDataURL('image/png'); }
+  const lib = 'WMFJS';
+  await loadScript(`https://cdn.jsdelivr.net/npm/rtf.js@3.0.9/dist/${lib}.bundle.min.js`);
+  const L = window[lib]; try { L.loggingEnabled(false); } catch (e) { }
+  const buf = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength); const dv = new DataView(buf);
+  let w = size && size.w ? size.w * 96 / 72 : 0, h = size && size.h ? size.h * 96 / 72 : 0;
+  if (!w || !h) {
+    if (ext === 'emf') { const l = dv.getInt32(24, true), t = dv.getInt32(28, true), r = dv.getInt32(32, true), b = dv.getInt32(36, true); w = (r - l) / 2540 * 96; h = (b - t) / 2540 * 96; }
+    else if (dv.getUint32(0, true) === 0x9AC6CDD7) { const l = dv.getInt16(6, true), t = dv.getInt16(8, true), r = dv.getInt16(10, true), b = dv.getInt16(12, true), inch = dv.getUint16(14, true) || 1440; w = (r - l) / inch * 96; h = (b - t) / inch * 96; }
+  }
+  w = Math.max(16, Math.round(Math.abs(w) || 300)); h = Math.max(16, Math.round(Math.abs(h) || 200));
+  const el = new L.Renderer(buf).render({ width: w + 'px', height: h + 'px', xExt: w, yExt: h, mapMode: 8 });
+  const svg = el.tagName && el.tagName.toLowerCase() === 'svg' ? el : el.querySelector('svg') || el;
+  svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); svg.setAttribute('width', w); svg.setAttribute('height', h);
+  const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg)); await img.decode();
+  const k = Math.min(3, Math.max(1.5, 900 / w)); const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/png');
 }
 async function importDocx(arrayBuffer, saveImage) {
   const { blocks, stats } = await docxBlocks(arrayBuffer, saveImage);
@@ -3057,7 +3181,9 @@ async function mxUploadExam(g, cat, prov, done) {
       if (!/\.docx$/i.test(f.name)) { ta.value = await f.text(); up(); return; }
       toast('Đang đọc file Word…'); const r = await readWord(f);
       const pick = await chooseDocxExam(r, { bank: true }); if (!pick) return;
-      ta.value = pick.raw || (pick.all ? r.exams.map(x => x.text).join('\n\n') : pick.exam.text); up();
+      ta.value = pick.raw || (pick.all ? r.exams.map(x => x.text).join('\n\n') : pick.exam.text);
+      const ex0 = pick.exam || r.exams[0] || {}; const ti = m.querySelector('#uTi'); if (ex0.title && (!ti.value || ti.value === NAME)) ti.value = String(ex0.title).replace(/\s+/g, ' ').trim() + ` – Toán ${ex0.grade || g}`;
+      if (ex0.duration || ex0.time) m.querySelector('#uTm').value = ex0.duration || ex0.time; up();
     } catch (err) { console.error(err); toast('Lỗi đọc file: ' + err.message, 'bad'); }
   };
   m.querySelector('#uSave').onclick = e => busy(e.currentTarget, async () => {
