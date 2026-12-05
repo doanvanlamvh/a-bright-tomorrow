@@ -239,6 +239,9 @@ textarea.inp{resize:vertical}
 .heatlg{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.heatlg span{padding:2px 10px;border-radius:99px}
 .infobox{display:flex;gap:12px;align-items:flex-start;background:var(--pri-soft);border:1px solid #d6e0ff;color:var(--ink2);border-radius:var(--r);padding:12px 16px;font-size:13.5px;line-height:1.55}.infobox .ic{flex:none;color:var(--pri);margin-top:2px}
 .mxgrid{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(280px,1fr);gap:16px;align-items:start}@media(max-width:1000px){.mxgrid{grid-template-columns:1fr}}
+.cattabs{display:flex;flex-wrap:wrap;gap:8px;margin:-4px 0 16px}.cattabs button{border:1px solid var(--line);background:#fff;border-radius:99px;padding:7px 14px;font:inherit;font-size:13.5px;font-weight:600;color:var(--ink2);cursor:pointer;display:inline-flex;align-items:center;gap:6px}.cattabs button.on{background:var(--pri);border-color:var(--pri);color:#fff}.cattabs .cnt{background:rgba(0,0,0,.08);border-radius:99px;padding:0 7px;font-size:11.5px}.cattabs button.on .cnt{background:rgba(255,255,255,.25)}
+.provgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}.provc{text-align:left;border:1px solid var(--line);background:#fff;border-radius:12px;padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:3px;font:inherit}.provc:hover{border-color:var(--pri);box-shadow:var(--sh)}.provc small{color:var(--muted);font-size:11.5px}.provc.has{border-color:#c7d4ff;background:var(--pri-soft)}.provc .pill{align-self:flex-start;margin-top:4px}
+label.dis{opacity:.55;pointer-events:none}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.kpis>div{background:var(--bg);border-radius:12px;padding:10px 14px}.kpis span{display:block;font-size:12px;color:var(--muted)}.kpis b{font-size:22px}
 .srci{display:block;padding:4px 2px;font-size:13.5px;cursor:pointer}.srci:hover{background:var(--bg)}
 .clamp{max-height:3.2em;overflow:hidden}.clamp .qimg{display:none}
@@ -437,6 +440,7 @@ function loadScript(src) { return new Promise((res, rej) => { if ($(`script[src=
 async function hashPw(s) { try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('toanthcs::' + s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); } catch (e) { let h = 7; for (const c of 'toanthcs::' + s) h = (h * 31 + c.charCodeAt(0)) | 0; return 'h' + h; } }
 
 const ICONS = {
+  award: '<circle cx="12" cy="8" r="6"/><path d="M8.2 13.4 7 22l5-3 5 3-1.2-8.6"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
@@ -1981,7 +1985,8 @@ VIEWS.tests = async (el, p) => {
     const l = exams.filter(e => e.kind === 'class' && !e.seriesId && examVisible(e, ME)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     el.innerHTML = tabs + (l.length ? l.map(e => examRow(e, subs)).join('') : emptyBox('clipboard', 'Chưa có bài kiểm tra nào được giao', 'Khi giáo viên giao bài cho lớp em, đề sẽ hiện ở đây.'));
   } else if (tab === 'series') {
-    el.innerHTML = tabs + await stuSeriesHTML(el, exams, subs);
+    el.innerHTML = tabs + await stuSeriesHTML(el, exams, subs, p);
+    const sp = $('#stProv'); if (sp) sp.onchange = () => go('tests', { tab: 'series', cat: 'ts10', prov: sp.value });
     el.querySelectorAll('[data-weak]').forEach(b => b.onclick = () => busy(b, () => stuWeakPractice(b.dataset.weak)));
   } else if (tab === 'public') {
     const g = +(p.grade || ME.grade || 9);
@@ -2900,7 +2905,7 @@ function mxFromGrid(A, grade) {
   if (hi < 0) return null;
   const head = A.slice(Math.max(0, hi - 4), hi + 1).map(r => { const o = [...r]; for (let i = 1; i < o.length; i++) if (!o[i]) o[i] = o[i - 1]; return o; });
   const colText = i => head.map(r => noAcc(r[i] || '').toLowerCase()).join(' | ');
-  const typeOf = i => { const t = colText(i); if (/tong|ti le|diem/.test(t.split('|').slice(-2).join(' ')) && !/nhieu|dung|tra loi|tu luan/.test(t)) return null; if (/dung\s*[-–]?\s*sai|dung sai/.test(t)) return 'tf'; if (/tra loi ngan/.test(t)) return 'sa'; if (/tu luan/.test(t)) return 'es'; if (/nhieu lua chon|nhieu phuong an|tnkq|trac nghiem|lua chon/.test(t)) return 'mc'; if (/tong/.test(t)) return null; return 'mc'; };
+  const typeOf = i => { const t0 = colText(i), tn = t0.replace(/[\s|]+/g, ''); const t = /dungsai|dung-sai/.test(tn) ? 'dung sai' : /traloingan/.test(tn) ? 'tra loi ngan' : /tuluan/.test(tn) ? 'tu luan' : /nhieuluachon|nhieuphuongan/.test(tn) ? 'nhieu lua chon' : t0; if (/tong|ti le|diem/.test(t.split('|').slice(-2).join(' ')) && !/nhieu|dung|tra loi|tu luan/.test(t)) return null; if (/dung\s*[-–]?\s*sai|dung sai/.test(t)) return 'tf'; if (/tra loi ngan/.test(t)) return 'sa'; if (/tu luan/.test(t)) return 'es'; if (/nhieu lua chon|nhieu phuong an|tnkq|trac nghiem|lua chon/.test(t)) return 'mc'; if (/tong/.test(t)) return null; return 'mc'; };
   const lvCols = A[hi].map((c, i) => LVRE.test(noAcc(c)) ? i : -1).filter(i => i >= 0);
   const map = []; // [{i,t,l}]
   for (const i of lvCols) { const t = typeOf(i); if (!t) continue; const v = noAcc(A[hi][i]).toLowerCase(); const l = /hieu|^th$/.test(v) ? 2 : /van dung|^vd/.test(v) ? 3 : 1; if (!map.some(x => x.t === t && x.l === l)) map.push({ i, t, l }); }
@@ -2949,8 +2954,19 @@ function docxTables(xml) {
   return out;
 }
 async function mxReadFile(file, grade) {
-  let grids = [];
-  if (/\.docx$/i.test(file.name)) { await loadScript(JSZIP_URL); const z = await JSZip.loadAsync(await file.arrayBuffer()); grids = docxTables(await z.file('word/document.xml').async('string')); }
+  let grids = []; let via = '';
+  if (/\.doc$/i.test(file.name)) throw new Error('File .doc (Word 97–2003) chưa đọc được – hãy mở bằng Word và "Lưu thành" .docx, hoặc xuất PDF.');
+  if (/\.pdf$/i.test(file.name)) {
+    let r = { grids: [], chars: 0 }; try { r = await pdfGrids(file); } catch (e) { console.warn(e); }
+    grids = r.grids; const ok = grids.map(g => mxFromGrid(g, grade)).filter(m => m && m.rows.length);
+    const ai = getAI(); const aiOK = ai.key && ai.provider !== 'openai';
+    if (!ok.length) {
+      if (!aiOK) throw new Error(r.chars < 50 ? 'PDF này là bản scan (ảnh) – cần bật AI (Gemini hoặc Claude) ở mục "Cài đặt AI" để đọc, hoặc dùng file Word.' : 'Không nhận ra bảng ma trận trong PDF. Hãy dùng file Word (.docx) hoặc bật AI (Gemini/Claude) ở "Cài đặt AI" để đọc.');
+      toast('Đang nhờ AI đọc ma trận trong PDF…'); const MX = await mxReadAI(file); MX.name = file.name.replace(/\.pdf$/i, ''); return { MX, nTables: 1, specs: MX.rows.some(r => r.yccd) ? 1 : 0, via: 'đọc bằng AI, hãy kiểm tra kĩ' };
+    }
+    via = 'đọc từ PDF';
+  }
+  else if (/\.docx$/i.test(file.name)) { await loadScript(JSZIP_URL); const z = await JSZip.loadAsync(await file.arrayBuffer()); grids = docxTables(await z.file('word/document.xml').async('string')); }
   else { const X = await xlsxLib(); const wb = X.read(await file.arrayBuffer(), { type: 'array' }); for (const sn of wb.SheetNames) { const ws = wb.Sheets[sn]; const A = X.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false }); (ws['!merges'] || []).forEach(m => { const v = (A[m.s.r] || [])[m.s.c]; for (let r = m.s.r; r <= m.e.r; r++) for (let c = m.s.c; c <= m.e.c; c++) { if (r === m.s.r && c === m.s.c) continue; A[r] = A[r] || []; A[r][c] = c === m.s.c ? v : ''; } }); grids.push(A); } }
   const found = grids.map(g => mxFromGrid(g, grade)).filter(Boolean);
   if (!found.length) throw new Error('Không tìm thấy bảng ma trận / đặc tả. Bảng cần có hàng tiêu đề mức độ “Biết – Hiểu – Vận dụng” cho từng dạng câu (mẫu CV 7991).');
@@ -2958,8 +2974,8 @@ async function mxReadFile(file, grade) {
   for (const m of found) { if (m === base) continue; for (const r of m.rows) { if (!r.yccd) continue; const nz = x => noAcc(x).toLowerCase().replace(/\s+/g, ' ').trim(); const t = base.rows.find(b => !b.yccd && nz(b.topic) === nz(r.topic)) || base.rows.find(b => !b.yccd && topicMatch(b.topic, r.topic) && (!b.chapter || !r.chapter || topicMatch(b.chapter, r.chapter))); if (t) t.yccd = r.yccd; } }
   // Nếu ĐS ghi theo ý (bội số của 4) thì đánh dấu
   const tfT = base.rows.reduce((a, r) => a + LVS.reduce((b, [l]) => b + (+r.c['tf' + l] || 0), 0), 0); if (tfT >= 8 && tfT % 4 === 0) base.tfUnit = 'y';
-  base.name = file.name.replace(/\.(docx|xlsx?|)$/i, '');
-  return { MX: base, nTables: found.length, specs: found.filter(m => m.hasYc).length };
+  base.name = file.name.replace(/\.(docx|pdf|xlsx?)$/i, '');
+  return { MX: base, nTables: found.length, specs: found.filter(m => m.hasYc).length, via };
 }
 
 /* ---------- Thống kê năng lực (theo ô ma trận) & phân tích câu hỏi ---------- */
@@ -3004,30 +3020,167 @@ async function mySeriesList() { const l = await Store.all('series'); return (ME.
 const seriesVisible = (s, u) => s.published !== false && (s.kind === 'public' ? +s.grade === +(u.grade || s.grade) : (s.classes || []).includes(u.classId));
 
 /* ---------- Trang giáo viên ---------- */
+const MXCAT = [['tx', 'Kiểm tra thường xuyên'], ['gk1', 'Giữa kì I'], ['ck1', 'Cuối kì I'], ['gk2', 'Giữa kì II'], ['ck2', 'Cuối kì II'], ['ts10', 'Thi vào lớp 10']];
+const MXCAT_NAME = Object.fromEntries(MXCAT); const MXCAT_TIME = { tx: 45, gk1: 90, ck1: 90, gk2: 90, ck2: 90, ts10: 120 };
+const mxCatsFor = g => MXCAT.filter(([k]) => k !== 'ts10' || +g === 9);
+// 34 tỉnh, thành phố (sau sắp xếp đơn vị hành chính 2025) – kèm tên các tỉnh cũ để dễ tìm
+const PROVINCES = [['Hà Nội', ''], ['TP Hồ Chí Minh', 'Bình Dương, Bà Rịa – Vũng Tàu'], ['Hải Phòng', 'Hải Dương'], ['Đà Nẵng', 'Quảng Nam'], ['Huế', ''], ['Cần Thơ', 'Sóc Trăng, Hậu Giang'],
+  ['Cao Bằng', ''], ['Điện Biên', ''], ['Lai Châu', ''], ['Sơn La', ''], ['Lạng Sơn', ''], ['Quảng Ninh', ''], ['Thanh Hóa', ''], ['Nghệ An', ''], ['Hà Tĩnh', ''],
+  ['Tuyên Quang', 'Hà Giang'], ['Lào Cai', 'Yên Bái'], ['Thái Nguyên', 'Bắc Kạn'], ['Phú Thọ', 'Vĩnh Phúc, Hòa Bình'], ['Bắc Ninh', 'Bắc Giang'], ['Hưng Yên', 'Thái Bình'], ['Ninh Bình', 'Hà Nam, Nam Định'],
+  ['Quảng Trị', 'Quảng Bình'], ['Quảng Ngãi', 'Kon Tum'], ['Gia Lai', 'Bình Định'], ['Khánh Hòa', 'Ninh Thuận'], ['Lâm Đồng', 'Đắk Nông, Bình Thuận'], ['Đắk Lắk', 'Phú Yên'],
+  ['Đồng Nai', 'Bình Phước'], ['Tây Ninh', 'Long An'], ['Vĩnh Long', 'Bến Tre, Trà Vinh'], ['Đồng Tháp', 'Tiền Giang'], ['Cà Mau', 'Bạc Liêu'], ['An Giang', 'Kiên Giang']];
+const mxCatOf = x => x.cat || 'tx';
+const mxBucket = (x, g, cat, prov) => +x.grade === +g && mxCatOf(x) === cat && (cat !== 'ts10' || !prov || (x.province || '') === prov);
+const mxCanEdit = m => ME.role === 'admin' || !m.createdBy || m.createdBy === ME.id;
+
 VIEWS.mxprac = async (el, p) => {
-  const tab = p.tab || 'series';
-  const tabs = `<div class="pagebar"><div class="tabs">${[['series', 'Bộ đề ôn luyện', 'layers'], ['matrix', 'Ma trận & đặc tả', 'grid']].map(([k, l, i]) => `<button class="${k === tab || (tab === 'edit' && k === 'matrix') || (tab === 'detail' && k === 'series') ? 'on' : ''}" data-go="mxprac" data-p="${P({ tab: k })}">${ic(i, 16)} ${l}</button>`).join('')}</div><span class="sp"></span><button class="btn pri" data-go="mxprac" data-p="${P({ tab: 'edit' })}">${ic('plus', 16)} Ma trận mới</button></div>`;
-  if (tab === 'edit') return mxEditor(el, p, tabs);
-  if (tab === 'detail') return mxSeriesDetail(el, p, tabs);
-  if (tab === 'matrix') {
-    const all = await Store.all('matrices'); const list = (ME.role === 'admin' ? all : all.filter(m => !m.createdBy || m.createdBy === ME.id)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    el.innerHTML = tabs + `<div class="card" style="margin-bottom:16px"><div class="row"><div style="flex:1;min-width:260px"><h3 style="margin:0 0 4px">${ic('grid')} Ma trận & bản đặc tả đề</h3><p class="small muted" style="margin:0">Nhập file Word/Excel theo mẫu Công văn 7991 (ma trận + đặc tả) hoặc soạn trực tiếp. Mỗi dòng ma trận được gắn với các bài trong ngân hàng để lấy câu đúng nội dung, đúng mức độ.</p></div><label class="btn">${ic('upload', 16)} Nhập file ma trận / đặc tả<input type="file" id="mxF" class="hide" accept=".docx,.xlsx,.xls"></label></div></div>
-      ${list.length ? `<div class="elist">${list.map(m => { const s = mxNeedStats(m); return `<div class="ecard"><div class="meta"><span class="pill pri">Toán ${m.grade}</span>${m.rows.some(r => r.yccd) ? '<span class="pill ok">Có đặc tả</span>' : '<span class="pill warn">Chưa có đặc tả</span>'}</div><h4>${esc(m.name || '(không tên)')}</h4><div class="small muted">${m.rows.filter(r => r.topic).length} nội dung · ${s.n} câu · ${fmtNum(s.P)} điểm · ${m.time || 45} phút</div><div class="acts"><button class="btn sm pri" data-go="mxprac" data-p="${P({ tab: 'edit', id: m.id })}">${ic('edit', 15)} Mở & sinh đề</button><button class="btn sm danger" data-mdel="${m.id}">${ic('trash', 15)}</button></div></div>`; }).join('')}</div>` : emptyBox('grid', 'Chưa có ma trận nào', 'Bấm “Ma trận mới” hoặc nhập file Word/Excel ma trận – đặc tả.')}`;
-    el.querySelectorAll('[data-mdel]').forEach(b => b.onclick = async () => { if (!await ask('Xoá ma trận này? Các bộ đề đã sinh vẫn giữ nguyên.', 'Xoá', true)) return; await Store.del('matrices', b.dataset.mdel); go('mxprac', p); });
-    $('#mxF').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const r = await mxReadFile(f, 8); MX_DRAFT = r.MX; toast(`Đã đọc ${r.MX.rows.length} nội dung${r.specs ? ' (kèm đặc tả)' : ''} – hãy chọn đúng khối lớp rồi lưu`, 'ok'); go('mxprac', { tab: 'edit', draft: 1 }); } catch (err) { toast(err.message, 'bad'); } };
+  const g = +(p.g || (p.tab === 'edit' && p.id ? 0 : 0) || ME.grade || 8), cat = p.cat || 'gk1', prov = p.prov || '';
+  const crumbs = (extra = '') => `<div class="pagebar"><div class="tabs">${[6, 7, 8, 9].map(k => `<button class="${k === g ? 'on' : ''}" data-go="mxprac" data-p="${P({ g: k, cat: k !== 9 && cat === 'ts10' ? 'gk1' : cat })}">Khối ${k}</button>`).join('')}</div>${extra}<span class="sp"></span><button class="btn pri" data-go="mxprac" data-p="${P({ tab: 'edit', g, cat, prov })}">${ic('plus', 16)} Ma trận mới</button></div>`;
+  if (p.tab === 'edit') return mxEditor(el, p, crumbs());
+  if (p.tab === 'detail') return mxSeriesDetail(el, p, crumbs());
+  const [allM, allS, subs, classes] = [await Store.all('matrices'), await Store.all('series'), await Store.all('submissions'), await Store.all('classes')];
+  const mine = s => ME.role === 'admin' || s.createdBy === ME.id;
+  const series = allS.filter(mine);
+  const cnt = (k, pv) => allM.filter(m => mxBucket(m, g, k, pv)).length + series.filter(s => mxBucket(s, g, k, pv)).length;
+  const catBar = `<div class="cattabs">${mxCatsFor(g).map(([k, n]) => `<button class="${k === cat ? 'on' : ''}" data-go="mxprac" data-p="${P({ g, cat: k })}">${k === 'ts10' ? ic('award', 15) + ' ' : ''}${n}${cnt(k) ? ` <span class="cnt">${cnt(k)}</span>` : ''}</button>`).join('')}</div>`;
+  const head = crumbs() + catBar;
+  if (cat === 'ts10' && !prov) {
+    el.innerHTML = head + `<div class="card" style="margin-bottom:14px"><div class="row"><div style="flex:1;min-width:240px"><h3 style="margin:0">${ic('award')} Đề thi tuyển sinh vào lớp 10 – theo tỉnh, thành phố</h3><p class="small muted" style="margin:4px 0 0">Mỗi tỉnh/thành có cấu trúc đề riêng: chọn tỉnh/thành để xem, nhập ma trận – đặc tả và sinh bộ đề ôn thi. Ma trận do thầy cô nhập được dùng chung cho mọi giáo viên.</p></div><input class="inp" id="pvQ" placeholder="Tìm tỉnh/thành (kể cả tên cũ)…" style="max-width:280px"></div></div>
+      <div class="provgrid">${PROVINCES.map(([n, old]) => { const c = cnt('ts10', n); return `<button class="provc ${c ? 'has' : ''}" data-go="mxprac" data-p="${P({ g: 9, cat: 'ts10', prov: n })}" data-s="${esc(noAcc(n + ' ' + old).toLowerCase())}"><b>${esc(n)}</b>${old ? `<small>gồm ${esc(old)}</small>` : ''}<span class="pill ${c ? 'pri' : ''} xs">${c ? c + ' mục' : 'chưa có'}</span></button>`; }).join('')}</div>`;
+    $('#pvQ').oninput = e => { const q = noAcc(e.target.value).toLowerCase(); el.querySelectorAll('.provc').forEach(b => b.style.display = b.dataset.s.includes(q) ? '' : 'none'); };
     return;
   }
-  const [list, exams, subs, classes] = [await mySeriesList(), await Store.all('exams'), await Store.all('submissions'), await Store.all('classes')];
-  el.innerHTML = tabs + `<div class="infobox" style="margin-bottom:16px">${ic('help', 18)}<div><b>Quy trình:</b> Ma trận & đặc tả → gắn nguồn câu hỏi trong ngân hàng → <b>Sinh bộ đề</b> (nhiều đề tương đương, hạn chế trùng câu) → giao cho lớp. Học sinh luyện không giới hạn số lần, xem lời giải sau khi nộp, có <b>bản đồ năng lực</b> theo từng yêu cầu cần đạt và đề <b>“Luyện điểm yếu”</b> tự sinh. Giáo viên xem phân tích theo ma trận và chất lượng từng câu hỏi.</div></div>` +
-    (list.length ? `<div class="elist">${list.map(s => { const ids = new Set(s.examIds || []); const ss = subs.filter(x => ids.has(x.examId) || x.seriesId === s.id); const st = new Set(ss.map(x => x.userId)).size; return `<div class="ecard"><div class="meta"><span class="pill pri">Toán ${s.grade}</span>${s.kind === 'public' ? '<span class="pill">Cả khối</span>' : `<span class="pill">${esc((s.classes || []).map(id => classes.find(c => c.id === id)?.name).filter(Boolean).join(', ') || 'Chưa giao lớp')}</span>`}${s.published === false ? '<span class="pill warn">Đang ẩn</span>' : '<span class="pill ok">Đang mở</span>'}</div><h4>${esc(s.name)}</h4><div class="small muted">${(s.examIds || []).length} đề · ${s.nq || '?'} câu/đề · ${s.time || 0} phút · trùng câu TB ${Math.round((s.overlap || 0) * 100)}%</div><div class="small"><b>${ss.length}</b> lượt làm · <b>${st}</b> học sinh</div><div class="acts"><button class="btn sm pri" data-go="mxprac" data-p="${P({ tab: 'detail', id: s.id })}">${ic('chart', 15)} Phân tích & quản lí</button><button class="btn sm danger" data-sdel="${s.id}">${ic('trash', 15)}</button></div></div>`; }).join('')}</div>` : emptyBox('layers', 'Chưa có bộ đề ôn luyện', 'Vào “Ma trận & đặc tả”, mở một ma trận rồi bấm “Sinh bộ đề ôn luyện”.'));
-  el.querySelectorAll('[data-sdel]').forEach(b => b.onclick = async () => { if (!await ask('Xoá bộ đề này cùng toàn bộ các đề trong bộ? (Bài làm của học sinh vẫn được giữ.)', 'Xoá', true)) return; const s = list.find(x => x.id === b.dataset.sdel); for (const id of s.examIds || []) await Store.del('exams', id).catch(() => { }); await Store.del('series', s.id); toast('Đã xoá bộ đề', 'ok'); go('mxprac', p); });
+  const M = allM.filter(m => mxBucket(m, g, cat, prov)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const S = series.filter(s => mxBucket(s, g, cat, prov)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const title = `${MXCAT_NAME[cat]} – Toán ${g}${prov ? ' – ' + prov : ''}`;
+  el.innerHTML = head + `${prov ? `<div class="row" style="margin-bottom:12px"><button class="btn sm" data-go="mxprac" data-p="${P({ g: 9, cat: 'ts10' })}">${ic('left', 14)} Tất cả tỉnh/thành</button><h3 style="margin:0">${ic('award')} ${esc(prov)}</h3></div>` : ''}
+    <div class="card" style="margin-bottom:16px"><div class="row" style="margin-bottom:10px"><h3 style="margin:0;flex:1">${ic('grid')} Ma trận & đặc tả · ${esc(title)}</h3><label class="btn sm">${ic('upload', 15)} Nhập file Word / PDF / Excel<input type="file" id="mxF" class="hide" accept=".docx,.pdf,.xlsx,.xls"></label><button class="btn sm pri" data-go="mxprac" data-p="${P({ tab: 'edit', g, cat, prov })}">${ic('plus', 15)} Soạn ma trận</button></div>
+      ${M.length ? `<div class="elist">${M.map(m => { const s = mxNeedStats(m); return `<div class="ecard"><div class="meta"><span class="pill pri">Toán ${m.grade}</span>${m.rows.some(r => r.yccd) ? '<span class="pill ok">Có đặc tả</span>' : '<span class="pill warn">Chưa có đặc tả</span>'}${m.createdBy && m.createdBy !== ME.id ? `<span class="pill">${esc(m.createdByName || 'GV khác')}</span>` : ''}</div><h4>${esc(m.name || '(không tên)')}</h4><div class="small muted">${m.rows.filter(r => r.topic).length} nội dung · ${s.n} câu · ${fmtNum(s.P)} điểm · ${m.time || 45} phút</div><div class="acts"><button class="btn sm pri" data-go="mxprac" data-p="${P({ tab: 'edit', id: m.id, g, cat, prov })}">${ic('edit', 15)} ${mxCanEdit(m) ? 'Mở & sinh đề' : 'Xem & sinh đề'}</button>${mxCanEdit(m) ? `<button class="btn sm danger" data-mdel="${m.id}">${ic('trash', 15)}</button>` : ''}</div></div>`; }).join('')}</div>` : `<p class="small muted" style="margin:0">Chưa có ma trận cho mục này. Nhập file ma trận – đặc tả (Word, PDF hoặc Excel theo mẫu CV 7991) hoặc bấm “Soạn ma trận”.</p>`}</div>
+    <div class="card"><h3>${ic('layers')} Bộ đề ôn luyện · ${esc(title)}</h3>
+      ${S.length ? `<div class="elist">${S.map(s => { const ids = new Set(s.examIds || []); const ss = subs.filter(x => ids.has(x.examId) || x.seriesId === s.id); const st = new Set(ss.map(x => x.userId)).size; return `<div class="ecard"><div class="meta">${s.kind === 'public' ? '<span class="pill">Cả khối</span>' : `<span class="pill">${esc((s.classes || []).map(id => classes.find(c => c.id === id)?.name).filter(Boolean).join(', ') || 'Chưa giao lớp')}</span>`}${s.published === false ? '<span class="pill warn">Đang ẩn</span>' : '<span class="pill ok">Đang mở</span>'}</div><h4>${esc(s.name)}</h4><div class="small muted">${(s.examIds || []).length} đề · ${s.nq || '?'} câu/đề · ${s.time || 0} phút · trùng câu TB ${Math.round((s.overlap || 0) * 100)}%</div><div class="small"><b>${ss.length}</b> lượt làm · <b>${st}</b> học sinh</div><div class="acts"><button class="btn sm pri" data-go="mxprac" data-p="${P({ tab: 'detail', id: s.id, g, cat, prov })}">${ic('chart', 15)} Phân tích & quản lí</button><button class="btn sm danger" data-sdel="${s.id}">${ic('trash', 15)}</button></div></div>`; }).join('')}</div>` : `<p class="small muted" style="margin:0">Chưa có bộ đề. Mở một ma trận ở trên rồi bấm “Sinh bộ đề ôn luyện”.</p>`}</div>
+    <details class="small muted" style="margin-top:14px"><summary>Quy trình & ý nghĩa các chỉ số</summary><p>Ma trận & đặc tả → gắn nguồn câu hỏi trong ngân hàng → sinh bộ đề (nhiều đề tương đương, hạn chế trùng câu) → giao lớp. Học sinh luyện không giới hạn, xem lời giải sau khi nộp, có bản đồ năng lực theo yêu cầu cần đạt và đề “Luyện điểm yếu” tự sinh. Giáo viên xem bản đồ năng lực của lớp và chất lượng từng câu hỏi (độ khó p, độ phân biệt D).</p></details>`;
+  el.querySelectorAll('[data-mdel]').forEach(b => b.onclick = async () => { if (!await ask('Xoá ma trận này? Các bộ đề đã sinh vẫn giữ nguyên.', 'Xoá', true)) return; await Store.del('matrices', b.dataset.mdel); go('mxprac', p); });
+  el.querySelectorAll('[data-sdel]').forEach(b => b.onclick = async () => { if (!await ask('Xoá bộ đề này cùng toàn bộ các đề trong bộ? (Bài làm của học sinh vẫn được giữ.)', 'Xoá', true)) return; const s = S.find(x => x.id === b.dataset.sdel); for (const id of s.examIds || []) await Store.del('exams', id).catch(() => { }); await Store.del('series', s.id); toast('Đã xoá bộ đề', 'ok'); go('mxprac', p); });
+  $('#mxF').onchange = async e => { const f = e.target.files[0]; if (!f) return; const lb = e.target.closest('label'); lb.classList.add('dis'); try { const r = await mxReadFile(f, g); MX_DRAFT = { ...r.MX, grade: g, cat, province: prov, time: MXCAT_TIME[cat] }; toast(`Đã đọc ${r.MX.rows.length} nội dung${r.specs ? ' (kèm đặc tả)' : ''}${r.via ? ' – ' + r.via : ''}. Kiểm tra lại rồi lưu.`, 'ok'); go('mxprac', { tab: 'edit', draft: 1, g, cat, prov }); } catch (err) { toast(err.message, 'bad'); } finally { lb.classList.remove('dis'); e.target.value = ''; } };
 };
+/* ---------- Đọc bảng ma trận / đặc tả từ PDF (PDF có chữ, xuất từ Word/Excel) ---------- */
+async function pdfLib() { await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js'); pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; return pdfjsLib; }
+const LVWORD = s => { const v = noAcc(s).toLowerCase().replace(/[^a-z]/g, ''); if (/^(biet|nhanbiet|nb)$/.test(v)) return 'Biết'; if (/^(hieu|thonghieu|th)$/.test(v)) return 'Hiểu'; if (/^(vandung|van|vd|vandungcao|vdc)$/.test(v)) return 'Vận dụng'; return ''; };
+const gw = c => /[ilj.,:;'!|]/.test(c) ? .28 : /[ ftrI\-()\/]/.test(c) ? .33 : /[mwMW]/.test(c) ? .82 : /[A-ZĐ]/.test(c) ? .68 : /[0-9]/.test(c) ? .5 : .5;
+async function pdfPageModel(page) {
+  const L = await pdfLib(); const vp = page.getViewport({ scale: 1 });
+  const tc = await page.getTextContent();
+  const raw = tc.items.filter(it => it.str && it.str.trim()).map(it => { const [x, y] = vp.convertToViewportPoint(it.transform[4], it.transform[5]); const fs = Math.hypot(it.transform[2], it.transform[3]) || 10; return { s: it.str, x, x2: x + (it.width || fs * it.str.length * .5), y: y - fs * .35, fs }; });
+  // ghép các mảnh chữ (pdf.js hay tách chữ có dấu thành nhiều mảnh) thành cụm từ trong cùng một ô
+  const items = []; for (const L of pdfLines(raw)) {
+    // chữ có dấu bị tách riêng nằm "lọt" trong một mảnh khác → chèn vào đúng vị trí theo tỉ lệ
+    const hosts = L.items.filter(it => it.s.trim().length > 1); const ins = [];
+    for (const it of L.items) { if (it.s.trim().length !== 1) continue; const h = hosts.find(h => it.x > h.x + .5 && it.x < h.x2 - .5); if (h) { (h.ins = h.ins || []).push(it); ins.push(it); } }
+    for (const h of hosts) if (h.ins) { const ch = [...h.s]; const w = ch.map(gw); const tot = w.reduce((a, b) => a + b, 0) || 1; const pos = [0]; w.forEach(v => pos.push(pos[pos.length - 1] + v / tot * (h.x2 - h.x)));
+      const avg = (h.x2 - h.x) / ch.length; const add = {}, rep = {};
+      for (const c of h.ins) { const rel = c.x - h.x; let sp = -1, sd = 1e9; ch.forEach((x, i) => { if (x === ' ' && !rep[i]) { const d = Math.abs(pos[i] - rel); if (d < sd) { sd = d; sp = i; } } }); if (sp >= 0 && sd < avg * 1.5) { rep[sp] = c.s.trim(); continue; } let k = 1, bd = 1e9; for (let i = 1; i < pos.length; i++) { const d = Math.abs(pos[i] - rel); if (d < bd) { bd = d; k = i; } } (add[k] = add[k] || []).push(c.s.trim()); }
+      h.s = ch.map((c, i) => (add[i] ? add[i].join('') : '') + (rep[i] ?? c)).join('') + (add[ch.length] ? add[ch.length].join('') : ''); }
+    L.items = L.items.filter(it => !ins.includes(it));
+    let cur = null; for (const it of L.items) { const gap = cur ? it.x - cur.x2 : 1e9; if (cur && gap < it.fs * .6) { const sp = gap > it.fs * .2 || /\s$/.test(cur.s) || /^\s/.test(it.s); cur.s = (cur.s.replace(/\s+$/, '') + (sp ? ' ' : '') + it.s.replace(/^\s+/, '')); cur.x2 = Math.max(cur.x2, it.x2); } else { cur && items.push(cur); cur = { ...it, y: L.y }; } } cur && items.push(cur); }
+  items.forEach(it => it.s = it.s.normalize('NFC').replace(/\s+/g, ' ').trim());
+  // đường kẻ ngang của bảng (từ lệnh vẽ)
+  const ops = await page.getOperatorList(); const O = L.OPS; const segs = []; let ctm = [1, 0, 0, 1, 0, 0]; const st = [];
+  const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+  const P = (x, y) => vp.convertToViewportPoint(ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]);
+  const hseg = (a, b) => { if (Math.abs(a[1] - b[1]) < 1.5 && Math.abs(a[0] - b[0]) > 8) segs.push({ y: (a[1] + b[1]) / 2, x1: Math.min(a[0], b[0]), x2: Math.max(a[0], b[0]) }); };
+  for (let i = 0; i < ops.fnArray.length; i++) {
+    const fn = ops.fnArray[i], a = ops.argsArray[i];
+    if (fn === O.save) st.push(ctm); else if (fn === O.restore) ctm = st.pop() || [1, 0, 0, 1, 0, 0]; else if (fn === O.transform) ctm = mul(ctm, a);
+    else if (fn === O.constructPath) {
+      const [sub, co] = a; let k = 0, cur = null;
+      for (const op of sub) {
+        if (op === O.moveTo) { cur = P(co[k], co[k + 1]); k += 2; }
+        else if (op === O.lineTo) { const n = P(co[k], co[k + 1]); k += 2; if (cur) hseg(cur, n); cur = n; }
+        else if (op === O.rectangle) { const [x, y, w, h] = co.slice(k, k + 4); k += 4; const p1 = P(x, y), p2 = P(x + w, y), p3 = P(x, y + h), p4 = P(x + w, y + h); if (Math.abs(p1[1] - p3[1]) < 2.5) hseg([p1[0], (p1[1] + p3[1]) / 2], [p2[0], (p2[1] + p4[1]) / 2]); else if (Math.abs(p1[0] - p2[0]) < vp.width * .97) { hseg(p1, p2); hseg(p3, p4); } }
+        else if (op === O.curveTo) k += 6; else if (op === O.curveTo2 || op === O.curveTo3) k += 4;
+      }
+    }
+  }
+  return { items, segs, W: vp.width, H: vp.height };
+}
+function pdfLines(items) { const s = [...items].sort((a, b) => a.y - b.y); const out = []; for (const it of s) { const l = out[out.length - 1]; if (l && Math.abs(it.y - l.y) < Math.max(2.5, it.fs * .45)) { l.items.push(it); } else out.push({ y: it.y, items: [it] }); } out.forEach(l => l.items.sort((a, b) => a.x - b.x)); return out; }
+function pdfHeader(pm) {
+  const lines = pdfLines(pm.items); const res = [];
+  for (let li = 0; li < lines.length; li++) {
+    const lv = lines[li].items.filter(it => LVWORD(it.s) === 'Biết'); if (lv.length < 2) continue;
+    const y0 = lines[li].y, lh = lines[li].items[0].fs * 1.3;
+    const near = pm.items.filter(it => it.y > y0 - lh * .6 && it.y < y0 + lh * 2.6).sort((a, b) => a.y - b.y); const used = new Set(); const band = [];
+    for (const it of near) { if (used.has(it)) continue; let cur = { ...it }; used.add(it); let lw = LVWORD(cur.s) ? cur : null;
+      for (;;) { const nx = near.find(o => !used.has(o) && o.y > cur.y + 1 && o.y - cur.y < lh * 1.3 && Math.abs((o.x + o.x2) / 2 - (cur.x + cur.x2) / 2) < 9); if (!nx) break; const s1 = cur.s + nx.s, s2 = cur.s + ' ' + nx.s; const w = LVWORD(s1) ? s1 : LVWORD(s2) ? s2 : ''; if (!w && lw) break; used.add(nx); cur = { ...cur, s: w || s2, y: nx.y, x: Math.min(cur.x, nx.x), x2: Math.max(cur.x2, nx.x2) }; if (w) lw = cur; }
+      if (lw && Math.abs(it.y - y0) < lh * 1.6) band.push(lw); }
+    const cols = band.map(it => ({ c: (it.x + it.x2) / 2, l: LVWORD(it.s) })).sort((a, b) => a.c - b.c).filter((c, i, a) => !i || c.c - a[i - 1].c > 6);
+    if (cols.length < 2) continue;
+    const gap = Math.min(...cols.slice(1).map((c, i) => c.c - cols[i].c)); const left = cols[0].c - gap / 2;
+    cols.forEach((c, i) => { c.a = i ? (cols[i - 1].c + c.c) / 2 : c.c - gap / 2; c.b = i < cols.length - 1 ? (c.c + cols[i + 1].c) / 2 : c.c + gap / 2; c.type = ''; });
+    // tiêu đề phía trên: dạng câu hỏi; cột chữ bên trái
+    const tops = pm.segs.filter(sg => sg.y < y0 - 2 && sg.y > y0 - lh * 9 && sg.x2 - sg.x1 > (cols[cols.length - 1].c - cols[0].c) * .8).map(sg => sg.y); const tableTop = tops.length ? Math.min(...tops) : -1e9;
+    let top = y0; for (let k = li - 1; k >= 0 && y0 - lines[k].y < lh * 7 && lines[k].y > tableTop; k--) { const L = lines[k]; top = L.y; const right = L.items.filter(it => it.x2 > left); if (!right.length) continue; for (const c of cols) { let best = null, bd = 1e9; for (const it of right) { const d = c.c < it.x ? it.x - c.c : c.c > it.x2 ? c.c - it.x2 : 0; const dc = Math.abs((it.x + it.x2) / 2 - c.c); const sc = d * 3 + dc; if (sc < bd) { bd = sc; best = it; } } if (best) c.type = best.s + ' ' + c.type; } }
+    const hdrL = pm.items.filter(it => it.y >= top - 2 && it.y <= y0 + lh * 1.6 && it.x2 <= left + 4).sort((a, b) => a.x - b.x);
+    const tcols = []; for (const it of hdrL) { const c = (it.x + it.x2) / 2; const g = tcols.find(t => Math.abs(t.c - c) < 22 || (it.x < t.x2 && it.x2 > t.x)); if (g) { g.s += ' ' + it.s; g.x = Math.min(g.x, it.x); g.x2 = Math.max(g.x2, it.x2); g.c = (g.x + g.x2) / 2; } else tcols.push({ s: it.s, x: it.x, x2: it.x2, c }); }
+    tcols.sort((a, b) => a.c - b.c); tcols.forEach((t, i) => { t.a = i ? (tcols[i - 1].x2 + t.x) / 2 : 0; t.b = i < tcols.length - 1 ? (t.x2 + tcols[i + 1].x) / 2 : left; });
+    const bottom = Math.max(...band.map(it => it.y)) + lh * .6;
+    res.push({ y: top, bottom, cols, tcols, left });
+    li = lines.findIndex(l => l.y > bottom) - 1; if (li < 0) break;
+  }
+  return res;
+}
+// Chia một vùng dữ liệu thành các ô theo đường kẻ (mỗi cột tự xác định ô gộp dọc) rồi lấy theo dòng của cột "Nội dung"
+function pdfRegionRows(pm, M, y1, y2) {
+  const C = [...M.tcols.map(t => ({ a: t.a, b: t.b, c: (t.a + t.b) / 2, text: 1 })), ...M.cols.map(c => ({ a: c.a, b: c.b, c: c.c }))];
+  const its = pm.items.filter(it => it.y > y1 && it.y < y2);
+  const cuts = c => { const ys = pm.segs.filter(s => s.y > y1 - 3 && s.y < y2 + 3 && s.x1 <= c.c && s.x2 >= c.c).map(s => s.y).sort((a, b) => a - b); const u = []; for (const y of ys) if (!u.length || y - u[u.length - 1] > 3) u.push(y); return u; };
+  const ci = C.findIndex(c => c.text && /noi dung|don vi/.test(noAcc(M.tcols[C.indexOf(c)]?.s || '').toLowerCase()));
+  const lineCuts = C.map(cuts); let ri = ci >= 0 ? ci : lineCuts.reduce((b, u, i) => u.length > lineCuts[b].length ? i : b, 0);
+  let rows = lineCuts[ri]; const lineBased = rows.length >= 2;
+  if (!lineBased) { // không có đường kẻ: tách dòng theo khoảng trống của cột nội dung
+    const col = C[ri]; const ys = its.filter(it => { const m = (it.x + it.x2) / 2; return m >= col.a && m < col.b; }).map(it => it.y).sort((a, b) => a - b);
+    rows = [y1]; for (let i = 1; i < ys.length; i++) if (ys[i] - ys[i - 1] > 16) rows.push((ys[i] + ys[i - 1]) / 2); rows.push(y2);
+  }
+  const cellText = (k, ya, yb) => its.filter(it => { const m = (it.x + it.x2) / 2; return m >= C[k].a && m < C[k].b && it.y >= ya && it.y < yb; }).sort((a, b) => a.y - b.y || a.x - b.x).reduce((s, it, i, arr) => s + (i && Math.abs(it.y - arr[i - 1].y) > 2.5 ? (/^[a-zà-ỹđ(]/.test(it.s) ? ' ' : '\n') : i ? ' ' : '') + it.s, '');
+  const out = [];
+  for (let r = 0; r < rows.length - 1; r++) {
+    const ya = rows[r], yb = rows[r + 1], mid = (ya + yb) / 2; if (yb - ya < 4) continue;
+    out.push(C.map((c, k) => { const u = lineBased ? lineCuts[k] : []; if (u.length >= 2 && k !== ri) { const j = u.findIndex((y, i) => i < u.length - 1 && mid >= y && mid < u[i + 1]); if (j >= 0) return cellText(k, u[j], u[j + 1]); } return cellText(k, ya, yb); }));
+  }
+  return out;
+}
+async function pdfGrids(file) {
+  const L = await pdfLib(); const doc = await L.getDocument({ data: await file.arrayBuffer() }).promise;
+  const grids = []; let cur = null, M = null, chars = 0;
+  for (let p = 1; p <= doc.numPages; p++) {
+    const pm = await pdfPageModel(await doc.getPage(p)); chars += pm.items.reduce((a, it) => a + it.s.length, 0);
+    const H = pdfHeader(pm); let y = 0;
+    const flush = (y2) => { if (cur && M && y2 > y) cur.push(...pdfRegionRows(pm, M, y, y2)); };
+    for (const h of H) { flush(h.y - 1); M = h; cur = [[...h.tcols.map(t => t.s), ...h.cols.map(c => c.type.trim() || 'Nhiều lựa chọn')], [...h.tcols.map(() => ''), ...h.cols.map(c => c.l)]]; grids.push(cur); y = h.bottom; }
+    flush(pm.H); y = 0;
+  }
+  return { grids, chars };
+}
+async function mxReadAI(file) {
+  const prompt = `Tệp đính kèm là ma trận và/hoặc bản đặc tả đề kiểm tra môn Toán (mẫu Công văn 7991 của Bộ GD&ĐT). Hãy đọc kĩ bảng và trả về DUY NHẤT một JSON (không giải thích) dạng:
+{"tfUnit":"cau" hoặc "y","rows":[{"chapter":"Chủ đề/chương","topic":"Nội dung/đơn vị kiến thức","yccd":"Yêu cầu cần đạt (giữ nguyên, nhiều dòng nối bằng \\n)","mc":[Biết,Hiểu,Vận dụng],"tf":[Biết,Hiểu,Vận dụng],"sa":[Biết,Hiểu,Vận dụng],"es":[Biết,Hiểu,Vận dụng]}]}
+mc = trắc nghiệm nhiều lựa chọn, tf = đúng–sai, sa = trả lời ngắn, es = tự luận; mỗi mảng là SỐ CÂU ở 3 mức độ (ô ghi nhãn như "C1, C2" thì đếm số nhãn). Nếu ô đúng–sai đếm theo ý thì đặt tfUnit là "y". Bỏ các hàng Tổng, Tỉ lệ.`;
+  const txt = cleanAI(await callAI(prompt, { mime: 'application/pdf', b64: await readAsB64(file) }));
+  const j = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
+  const MX = { ...newMatrix(8), rows: [], tfUnit: j.tfUnit === 'y' ? 'y' : '' };
+  for (const r of j.rows || []) { const c = {}; for (const t of TYPES) (r[t] || []).forEach((v, i) => { if (+v) c[t + (i + 1)] = +v; }); MX.rows.push({ chapter: r.chapter || '', topic: r.topic || r.chapter || '', yccd: r.yccd || '', c }); }
+  if (!MX.rows.length) throw new Error('AI không đọc được bảng ma trận trong tệp.');
+  return MX;
+}
+
 let MX_DRAFT = null;
 async function mxEditor(el, p, tabs) {
   const bank = await Store.all('bank'); let MX;
   if (p.draft && MX_DRAFT) { MX = MX_DRAFT; MX_DRAFT = null; MX.id = MX.id || uid(); }
   else if (p.id) MX = clone(await Store.get('matrices', p.id)) || newMatrix(8);
-  else MX = newMatrix(ME.grade || 8);
+  else { const g0 = +(p.g || ME.grade || 8); MX = { ...newMatrix(g0), cat: p.cat || 'gk1', province: p.prov || '', time: MXCAT_TIME[p.cat || 'gk1'] }; }
+  MX.cat = MX.cat || p.cat || 'tx'; MX.province = MX.province || (MX.cat === 'ts10' ? p.prov || '' : '');
+  const ro = !mxCanEdit(MX); const backP = { g: MX.grade, cat: MX.cat, prov: MX.province };
   MX.rows.forEach(r => { r.c = r.c || {}; r.chapter = r.chapter || ''; });
   MX.pts = { ...DEF_SET.pts, ...(MX.pts || {}) }; MX.time = MX.time || 45;
   let topics = mxBankTopics(bank, MX.grade);
@@ -3037,8 +3190,8 @@ async function mxEditor(el, p, tabs) {
     const cap = cells.length ? Math.min(...cells.map(c => Math.floor(c.avail / c.n))) : 0;
     const cellOf = (ri, k) => cells.find(c => c.ri === ri && c.t + c.l === k);
     const pct = l => S.P ? Math.round(S.lvPts[l] / S.P * 100) : 0;
-    el.innerHTML = tabs + `<div class="card"><div class="row" style="margin-bottom:12px"><div class="fld" style="flex:2;min-width:220px"><label>Tên ma trận</label><input class="inp" id="mN" value="${esc(MX.name || '')}" placeholder="VD: Ôn tập giữa học kì I – Toán 8"></div><div class="fld"><label>Khối</label><select class="inp" id="mG">${[6, 7, 8, 9].map(g => `<option ${+MX.grade === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div><div class="fld"><label>Thời gian (phút)</label><input class="inp" type="number" min="0" id="mT" value="${MX.time}"></div>${TYPES.map(t => `<div class="fld" style="max-width:110px"><label>${TYPE_SHORT[t]} (đ/câu)</label><input class="inp" type="number" step="0.05" min="0" data-pt="${t}" value="${MX.pts[t]}"></div>`).join('')}</div>
-      <div class="row" style="margin-bottom:10px"><label class="btn sm">${ic('upload', 14)} Nhập Word/Excel ma trận – đặc tả<input type="file" id="mF" class="hide" accept=".docx,.xlsx,.xls"></label><button class="btn sm" id="mX">${ic('download', 14)} Xuất Excel</button><label class="small row" style="gap:6px"><input type="checkbox" id="mTf" ${MX.tfUnit === 'y' ? 'checked' : ''}> Đúng–Sai ghi theo <b>ý</b> (4 ý = 1 câu)</label><span class="sp"></span><button class="btn sm" id="mAdd">${ic('plus', 14)} Thêm nội dung</button></div>
+    el.innerHTML = tabs + `<div class="row" style="margin-bottom:12px"><button class="btn sm" data-go="mxprac" data-p="${P(backP)}">${ic('left', 14)} ${esc(MXCAT_NAME[MX.cat] + ' – Toán ' + MX.grade + (MX.province ? ' – ' + MX.province : ''))}</button>${ro ? `<span class="pill warn">Ma trận của ${esc(MX.createdByName || 'giáo viên khác')} – thầy cô sửa thì hệ thống lưu thành bản riêng</span>` : ''}</div><div class="card"><div class="row" style="margin-bottom:12px"><div class="fld" style="max-width:260px"><label>Loại đề</label><select class="inp" id="mC">${mxCatsFor(MX.grade).map(([k, n]) => `<option value="${k}" ${k === MX.cat ? 'selected' : ''}>${n}</option>`).join('')}</select></div>${MX.cat === 'ts10' ? `<div class="fld" style="max-width:260px"><label>Tỉnh / thành phố</label><select class="inp" id="mP"><option value="">– Chọn –</option>${PROVINCES.map(([n]) => `<option ${n === MX.province ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}</div><div class="row" style="margin-bottom:12px"><div class="fld" style="flex:2;min-width:220px"><label>Tên ma trận</label><input class="inp" id="mN" value="${esc(MX.name || '')}" placeholder="VD: Ôn tập giữa học kì I – Toán 8"></div><div class="fld"><label>Khối</label><select class="inp" id="mG">${[6, 7, 8, 9].map(g => `<option ${+MX.grade === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div><div class="fld"><label>Thời gian (phút)</label><input class="inp" type="number" min="0" id="mT" value="${MX.time}"></div>${TYPES.map(t => `<div class="fld" style="max-width:110px"><label>${TYPE_SHORT[t]} (đ/câu)</label><input class="inp" type="number" step="0.05" min="0" data-pt="${t}" value="${MX.pts[t]}"></div>`).join('')}</div>
+      <div class="row" style="margin-bottom:10px"><label class="btn sm">${ic('upload', 14)} Nhập Word / PDF / Excel ma trận – đặc tả<input type="file" id="mF" class="hide" accept=".docx,.pdf,.xlsx,.xls"></label><button class="btn sm" id="mX">${ic('download', 14)} Xuất Excel</button><label class="small row" style="gap:6px"><input type="checkbox" id="mTf" ${MX.tfUnit === 'y' ? 'checked' : ''}> Đúng–Sai ghi theo <b>ý</b> (4 ý = 1 câu)</label><span class="sp"></span><button class="btn sm" id="mAdd">${ic('plus', 14)} Thêm nội dung</button></div>
       <div class="tblwrap"><table class="mxt mxe"><thead><tr><th rowspan="2" style="min-width:260px">Nội dung kiến thức & yêu cầu cần đạt (đặc tả)</th>${TYPES.map(t => `<th colspan="3" class="mh-${t}">${TYPE_LONG[t]}</th>`).join('')}<th rowspan="2">Nguồn<br>ngân hàng</th><th rowspan="2"></th></tr><tr>${TYPES.map(t => LVS.map(([, n]) => `<th class="lvh mh-${t}">${n}</th>`).join('')).join('')}</tr></thead>
       <tbody>${MX.rows.map((r, i) => { const keys = mxRowKeys(r, topics); const nq = topics.filter(t => keys.includes(t.key)).reduce((a, t) => a + t.n, 0); return `<tr><td><input class="inp" data-r="${i}" data-f="chapter" value="${esc(r.chapter || '')}" placeholder="Chủ đề / chương" style="font-size:12px;margin-bottom:4px"><input class="inp mxtopic" data-r="${i}" data-f="topic" value="${esc(r.topic)}" placeholder="Nội dung / đơn vị kiến thức ${i + 1}"><textarea class="inp mxyc" data-r="${i}" data-f="yccd" rows="${Math.min(5, Math.max(2, (r.yccd || '').split('\n').length))}" placeholder="Yêu cầu cần đạt – Biết: … / Hiểu: … / Vận dụng: …">${esc(r.yccd || '')}</textarea></td>${TYPES.map(t => LVS.map(([l]) => { const c = cellOf(i, t + l); const v = r.c[t + l] || ''; return `<td><input class="mxc" type="number" min="0" data-r="${i}" data-k="${t}${l}" value="${v}">${c ? `<small class="mav ${c.avail < c.n ? 'bad' : c.avail < c.n * 3 ? 'warn' : 'ok'}" title="Ngân hàng có ${c.exact.length} câu đúng mức độ${c.loose.length ? ` + ${c.loose.length} câu chưa gắn mức độ` : ''}">${c.avail}</small>` : ''}</td>`; }).join('')).join('')}<td><button class="btn sm ${keys.length ? '' : 'danger'}" data-src="${i}" title="Chọn các bài trong ngân hàng dùng cho nội dung này">${keys.length ? `${keys.length} bài · ${nq} câu` : 'Chưa gắn'}${r.map && r.map.length ? ' ✓' : ''}</button></td><td><button class="btn ghost sm danger" data-del="${i}">${ic('x', 14)}</button></td></tr>`; }).join('')}</tbody></table></div>
       <div class="mxsum2"><div><span class="xs muted">Tổng số câu / điểm</span><b>${S.n} câu · ${fmtNum(S.P)} đ</b></div>${LVS.map(([l, n]) => `<div><span class="xs muted">${n}</span><b>${S.lv[l]} câu · ${pct(l)}%</b></div>`).join('')}<div><span class="xs muted">Số đề không trùng câu tối đa</span><b class="${cap >= 3 ? 'okc' : 'badc'}">${cells.length ? cap : '–'}</b></div></div>
@@ -3046,21 +3199,21 @@ async function mxEditor(el, p, tabs) {
       <div class="row" style="margin-top:14px"><button class="btn" id="mSave">${ic('check', 16)} Lưu ma trận</button><span class="sp"></span><button class="btn pri" id="mGen" ${S.n ? '' : 'disabled'}>${ic('layers', 16)} Sinh bộ đề ôn luyện</button></div></div>`;
   };
   render();
-  const save = async () => { MX.name = MX.name || `Ma trận Toán ${MX.grade}`; MX.updatedAt = Date.now(); MX.createdBy = MX.createdBy || ME.id; await Store.put('matrices', clone(MX)); };
+  const save = async () => { if (MX.cat === 'ts10' && !MX.province) throw new Error('Hãy chọn tỉnh / thành phố cho ma trận thi vào lớp 10.'); if (!mxCanEdit(MX)) { MX.id = uid(); MX.createdBy = ME.id; MX.createdByName = ME.name; MX.name = (MX.name || '') + ' (bản của ' + ME.name + ')'; } MX.name = MX.name || `${MXCAT_NAME[MX.cat]} – Toán ${MX.grade}${MX.province ? ' – ' + MX.province : ''}`; MX.updatedAt = Date.now(); MX.createdBy = MX.createdBy || ME.id; MX.createdByName = MX.createdByName || ME.name; await Store.put('matrices', clone(MX)); };
   el.addEventListener('input', e => { const x = e.target; if (x.dataset.r != null) { const r = MX.rows[+x.dataset.r]; if (x.dataset.k) r.c[x.dataset.k] = Math.max(0, parseInt(x.value) || 0); else r[x.dataset.f] = x.value; } if (x.id === 'mN') MX.name = x.value; if (x.id === 'mT') MX.time = +x.value || 0; if (x.dataset.pt) MX.pts[x.dataset.pt] = +x.value || 0; });
   el.addEventListener('change', async e => {
     const x = e.target;
-    if (x.dataset.k || x.dataset.f === 'topic' || x.dataset.f === 'chapter' || x.dataset.pt || x.id === 'mTf' || x.id === 'mG') { if (x.id === 'mTf') MX.tfUnit = x.checked ? 'y' : ''; if (x.id === 'mG') MX.grade = +x.value; const y = window.scrollY; render(); window.scrollTo(0, y); }
-    if (x.id === 'mF') { const f = x.files[0]; if (!f) return; try { const r = await mxReadFile(f, MX.grade); const keep = MX.id; MX = { ...r.MX, id: keep, grade: MX.grade, pts: MX.pts, time: MX.time, name: MX.name || r.MX.name }; render(); toast(`Đã đọc ${MX.rows.length} nội dung từ ${r.nTables} bảng${r.specs ? ' (có đặc tả)' : ''}`, 'ok'); } catch (err) { toast(err.message, 'bad'); } }
+    if (x.dataset.k || x.dataset.f === 'topic' || x.dataset.f === 'chapter' || x.dataset.pt || ['mTf', 'mG', 'mC', 'mP'].includes(x.id)) { if (x.id === 'mTf') MX.tfUnit = x.checked ? 'y' : ''; if (x.id === 'mG') { MX.grade = +x.value; if (MX.cat === 'ts10' && MX.grade !== 9) MX.cat = 'ck2'; } if (x.id === 'mC') { MX.cat = x.value; if (MX.cat !== 'ts10') MX.province = ''; } if (x.id === 'mP') MX.province = x.value; backP.g = MX.grade; backP.cat = MX.cat; backP.prov = MX.province; const y = window.scrollY; render(); window.scrollTo(0, y); }
+    if (x.id === 'mF') { const f = x.files[0]; if (!f) return; try { x.closest('label').classList.add('dis'); const r = await mxReadFile(f, MX.grade); const keep = MX.id; MX = { ...r.MX, id: keep, grade: MX.grade, cat: MX.cat, province: MX.province, createdBy: MX.createdBy, createdByName: MX.createdByName, pts: MX.pts, time: MX.time, name: MX.name || r.MX.name }; render(); toast(`Đã đọc ${MX.rows.length} nội dung từ ${r.nTables} bảng${r.specs ? ' (có đặc tả)' : ''}${r.via ? ' – ' + r.via : ''}`, 'ok'); } catch (err) { toast(err.message, 'bad'); } finally { x.closest('label')?.classList.remove('dis'); x.value = ''; } }
   });
   el.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.del != null) { MX.rows.splice(+b.dataset.del, 1); if (!MX.rows.length) MX.rows.push({ topic: '', chapter: '', yccd: '', c: {} }); render(); }
     if (b.id === 'mAdd') { MX.rows.push({ topic: '', chapter: '', yccd: '', c: {} }); render(); }
     if (b.id === 'mX') busy(b, () => mxTemplateXlsx(MX, MX.pts));
-    if (b.id === 'mSave') busy(b, async () => { await save(); toast('Đã lưu ma trận', 'ok'); });
+    if (b.id === 'mSave') busy(b, async () => { const wasRO = !mxCanEdit(MX); await save(); toast(wasRO ? 'Đã lưu thành ma trận riêng của thầy cô' : 'Đã lưu ma trận', 'ok'); if (wasRO) go('mxprac', { tab: 'edit', id: MX.id, ...backP }); });
     if (b.dataset.src != null) mxSourceModal(MX, +b.dataset.src, topics, render);
-    if (b.id === 'mGen') { await save(); mxGenModal(MX, bank); }
+    if (b.id === 'mGen') { try { await save(); } catch (err) { return toast(err.message, 'bad'); } mxGenModal(MX, bank); }
   });
 }
 function mxSourceModal(MX, ri, topics, done) {
@@ -3103,8 +3256,8 @@ async function mxGenModal(MX, bank) {
       await Store.put('exams', { id, title: `${name} – Đề ${k + 1}`, grade: +MX.grade, kind: pub ? 'public' : 'class', source: 'matrix', seriesId: sid, seriesNo: k + 1, desc: `Đề ôn luyện theo ma trận “${MX.name || ''}”.`, questions: qs, src: qs.map((q, i) => qToText(q, i + 1)).join('\n'), settings: set, classes: cls, published: true, createdBy: ME.id, createdByName: ME.name, createdAt: Date.now() + k });
     }
     const mxSnap = clone(MX); const tp = mxBankTopics(bank, MX.grade); mxSnap.rows.forEach(r => r.map = mxRowKeys(r, tp));
-    await Store.put('series', { id: sid, name, grade: +MX.grade, kind: pub ? 'public' : 'class', classes: cls, examIds: ids, matrixId: MX.id, matrix: mxSnap, time: T, nq: S.n, overlap: R.overlap, settings: set, adaptive: true, published: true, createdBy: ME.id, createdByName: ME.name, createdAt: Date.now() });
-    m.remove(); toast(`Đã sinh ${ids.length} đề và giao cho học sinh`, 'ok'); go('mxprac', { tab: 'detail', id: sid });
+    await Store.put('series', { id: sid, name, grade: +MX.grade, cat: MX.cat || 'tx', province: MX.province || '', kind: pub ? 'public' : 'class', classes: cls, examIds: ids, matrixId: MX.id, matrix: mxSnap, time: T, nq: S.n, overlap: R.overlap, settings: set, adaptive: true, published: true, createdBy: ME.id, createdByName: ME.name, createdAt: Date.now() });
+    m.remove(); toast(`Đã sinh ${ids.length} đề và giao cho học sinh`, 'ok'); go('mxprac', { tab: 'detail', id: sid, g: MX.grade, cat: MX.cat, prov: MX.province });
   });
 }
 async function mxSeriesDetail(el, p, tabs) {
@@ -3118,7 +3271,7 @@ async function mxSeriesDetail(el, p, tabs) {
   const items = A.items.filter(x => x.n >= 3).sort((a, b) => a.p - b.p);
   const weak = series => { const out = []; series.matrix.rows.forEach((r, ri) => LVS.forEach(([l, n]) => { const c = A.cell[ri + '_' + l]; if (c && c.n >= 3 && c.s / c.n < .5) out.push(`${r.topic} (${n}: ${pctTxt(c.s / c.n)})`); })); return out; };
   const W = weak(s);
-  el.innerHTML = tabs + `<div class="card" style="margin-bottom:16px"><div class="row"><div style="flex:1;min-width:260px"><h3 style="margin:0">${esc(s.name)}</h3><div class="small muted">Toán ${s.grade} · ${exams.length} đề · ${s.nq} câu/đề · ${s.time} phút · trùng câu TB ${Math.round((s.overlap || 0) * 100)}% · ${s.kind === 'public' ? 'Mọi học sinh khối ' + s.grade : 'Lớp: ' + esc((s.classes || []).map(id => classes.find(c => c.id === id)?.name).filter(Boolean).join(', '))}</div></div>
+  el.innerHTML = tabs + `<div class="row" style="margin-bottom:12px"><button class="btn sm" data-go="mxprac" data-p="${P({ g: s.grade, cat: mxCatOf(s), prov: s.province || '' })}">${ic('left', 14)} ${esc(MXCAT_NAME[mxCatOf(s)] + ' – Toán ' + s.grade + (s.province ? ' – ' + s.province : ''))}</button></div><div class="card" style="margin-bottom:16px"><div class="row"><div style="flex:1;min-width:260px"><h3 style="margin:0">${esc(s.name)}</h3><div class="small muted">Toán ${s.grade} · ${exams.length} đề · ${s.nq} câu/đề · ${s.time} phút · trùng câu TB ${Math.round((s.overlap || 0) * 100)}% · ${s.kind === 'public' ? 'Mọi học sinh khối ' + s.grade : 'Lớp: ' + esc((s.classes || []).map(id => classes.find(c => c.id === id)?.name).filter(Boolean).join(', '))}</div></div>
     <select class="inp" id="dC" style="max-width:200px"><option value="">Tất cả lớp</option>${(s.classes || []).map(id => `<option value="${id}" ${id === cf ? 'selected' : ''}>${esc(classes.find(c => c.id === id)?.name || id)}</option>`).join('')}</select>
     <button class="btn sm" id="dVis">${s.published === false ? ic('eye', 15) + ' Mở cho học sinh' : ic('lock', 15) + ' Tạm ẩn'}</button><button class="btn sm" id="dAdd">${ic('plus', 15)} Sinh thêm đề</button><button class="btn sm" id="dXls">${ic('download', 15)} Xuất Excel</button></div>
     <div class="kpis" style="margin-top:14px"><div><span>Học sinh đã luyện</span><b>${A.stu.length}${nStu ? `/${nStu}` : ''}</b></div><div><span>Lượt làm bài</span><b>${subs.length}</b></div><div><span>Điểm TB (lần gần nhất)</span><b>${A.stu.length ? fmtNum(A.stu.reduce((a, x) => a + x.last, 0) / A.stu.length) : '–'}</b></div><div><span>Điểm cao nhất TB</span><b>${A.stu.length ? fmtNum(A.stu.reduce((a, x) => a + x.best, 0) / A.stu.length) : '–'}</b></div></div></div>
@@ -3128,7 +3281,7 @@ async function mxSeriesDetail(el, p, tabs) {
     <div class="card"><h3>${ic('file')} Đề trong bộ</h3>${exams.map(e => { const n = allSubs.filter(x => x.examId === e.id).length; return `<div class="trow"><div class="ti">${ic('clipboard', 20)}</div><div class="tx"><b>${esc(e.title)}</b><small>${e.questions.length} câu · ${n} lượt làm</small></div><div class="row"><button class="btn sm" data-go="examEdit" data-p="${P({ id: e.id })}">${ic('edit', 14)}</button><button class="btn sm" data-go="examResults" data-p="${P({ id: e.id })}">${ic('chart', 14)}</button></div></div>`; }).join('')}</div></div>
     <div class="card" style="margin-top:16px"><h3>${ic('chart')} Chất lượng câu hỏi (phân tích theo lí thuyết khảo thí cổ điển)</h3><p class="small muted" style="margin-top:-6px"><b>p</b> – độ khó (tỉ lệ làm đúng; 0,3–0,8 là phù hợp). <b>D</b> – độ phân biệt (nhóm 27% điểm cao trừ nhóm 27% điểm thấp; ≥ 0,4 tốt, &lt; 0,2 nên xem lại). Cần ít nhất 6 lượt trả lời để tính D.</p>
       ${items.length ? `<div class="tblwrap" style="max-height:55vh"><table class="tbl"><thead><tr><th>Câu hỏi</th><th>Nội dung · mức độ</th><th class="c">Lượt</th><th class="c">p</th><th class="c">D</th><th>Đánh giá</th></tr></thead><tbody>${items.map(it => { const [f, c] = flag(it); return `<tr><td style="max-width:420px"><span class="tag t-${it.q.type}">${TYPE_SHORT[it.q.type]}</span> <div class="clamp small">${renderMath(it.q.content || '')}</div></td><td class="small">${esc(s.matrix.rows[it.r]?.topic || '')} · ${LVNAME[it.l]}</td><td class="c">${it.n}</td><td class="c">${fmtNum(Math.round(it.p * 100) / 100)}</td><td class="c">${it.D == null ? '–' : fmtNum(Math.round(it.D * 100) / 100)}</td><td>${c ? `<span class="pill ${c}">${f}</span>` : f}</td></tr>`; }).join('')}</tbody></table></div>` : emptyBox('chart', 'Chưa đủ dữ liệu', 'Mỗi câu cần ít nhất 3 lượt trả lời.')}</div>`;
-  $('#dC').onchange = e => go('mxprac', { tab: 'detail', id: s.id, cls: e.target.value });
+  $('#dC').onchange = e => go('mxprac', { ...p, cls: e.target.value });
   $('#dVis').onclick = async () => { s.published = s.published === false; for (const e of exams) { e.published = s.published; await Store.put('exams', e); } await Store.put('series', s); toast(s.published ? 'Đã mở bộ đề cho học sinh' : 'Đã tạm ẩn bộ đề', 'ok'); go('mxprac', p); };
   $('#dAdd').onclick = e => busy(e.target.closest('button'), async () => {
     const bank = await Store.all('bank'); const R = mxGenerate(s.matrix, bank, 1); const used = new Map(); exams.forEach(x => x.questions.forEach(q => q.bid && used.set(q.bid, (used.get(q.bid) || 0) + 1)));
@@ -3148,14 +3301,22 @@ async function mxSeriesDetail(el, p, tabs) {
 }
 
 /* ---------- Học sinh: bộ đề ôn luyện + bản đồ năng lực + luyện điểm yếu ---------- */
-async function stuSeriesHTML(el, exams, subs) {
-  const list = (await Store.all('series')).filter(s => seriesVisible(s, ME)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-  if (!list.length) return emptyBox('layers', 'Chưa có bộ đề ôn luyện nào', 'Khi thầy cô sinh bộ đề theo ma trận cho lớp em, đề sẽ hiện ở đây.');
-  return list.map(s => {
+async function stuSeriesHTML(el, exams, subs, p = {}) {
+  const all = (await Store.all('series')).filter(s => seriesVisible(s, ME)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const g = +(ME.grade || all[0]?.grade || 8); const cats = mxCatsFor(g);
+  const n = k => all.filter(s => mxCatOf(s) === k).length;
+  const cat = p.cat || (cats.find(([k]) => n(k)) || ['gk1'])[0];
+  let prov = p.prov ?? (lsGet('ts10prov') || ''); if (cat === 'ts10' && p.prov != null) lsSet('ts10prov', prov);
+  const provs = [...new Set(all.filter(s => mxCatOf(s) === 'ts10').map(s => s.province).filter(Boolean))];
+  if (prov && !provs.includes(prov)) prov = '';
+  const bar = `<div class="cattabs">${cats.map(([k, nm]) => `<button class="${k === cat ? 'on' : ''}" data-go="tests" data-p="${P({ tab: 'series', cat: k })}">${k === 'ts10' ? ic('award', 15) + ' ' : ''}${nm}${n(k) ? ` <span class="cnt">${n(k)}</span>` : ''}</button>`).join('')}</div>${cat === 'ts10' ? `<div class="row" style="margin:-6px 0 14px"><span class="small muted">Tỉnh / thành phố:</span><select class="inp" id="stProv" style="max-width:260px"><option value="">Tất cả (${provs.length})</option>${provs.map(x => `<option ${x === prov ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>` : ''}`;
+  const list = all.filter(s => mxCatOf(s) === cat && (cat !== 'ts10' || !prov || s.province === prov));
+  if (!list.length) return bar + emptyBox('layers', `Chưa có bộ đề “${MXCAT_NAME[cat]}”`, 'Khi thầy cô sinh bộ đề theo ma trận cho lớp em, đề sẽ hiện ở đây.');
+  return bar + list.map(s => {
     const ex = exams.filter(e => e.seriesId === s.id && e.published).sort((a, b) => (a.seriesNo || 0) - (b.seriesNo || 0)); const ids = new Set(ex.map(e => e.id));
     const my = subs.filter(x => ids.has(x.examId) || x.seriesId === s.id); const A = mxAnalyze(s, my); const st = A.stu[0];
     const done = new Set(my.map(x => x.examId)); const doneN = ex.filter(e => done.has(e.id)).length;
-    return `<div class="card" style="margin-bottom:16px"><div class="row"><div style="flex:1;min-width:240px"><h3 style="margin:0">${ic('layers')} ${esc(s.name)}</h3><div class="small muted">${ex.length} đề · ${s.nq} câu/đề · ${s.time ? s.time + ' phút' : 'không giới hạn thời gian'}</div></div><div class="prog" style="min-width:180px"><div class="xs muted">Đã làm ${doneN}/${ex.length} đề${st ? ` · cao nhất ${fmtNum(st.best)}` : ''}</div><div class="progress"><i style="width:${ex.length ? doneN / ex.length * 100 : 0}%"></i></div></div><button class="btn pri" data-weak="${s.id}">${ic('target', 16)} Luyện điểm yếu</button></div>
+    return `<div class="card" style="margin-bottom:16px"><div class="row"><div style="flex:1;min-width:240px"><h3 style="margin:0">${ic('layers')} ${esc(s.name)}</h3><div class="small muted">${s.province ? esc(s.province) + ' · ' : ''}${ex.length} đề · ${s.nq} câu/đề · ${s.time ? s.time + ' phút' : 'không giới hạn thời gian'}</div></div><div class="prog" style="min-width:180px"><div class="xs muted">Đã làm ${doneN}/${ex.length} đề${st ? ` · cao nhất ${fmtNum(st.best)}` : ''}</div><div class="progress"><i style="width:${ex.length ? doneN / ex.length * 100 : 0}%"></i></div></div><button class="btn pri" data-weak="${s.id}">${ic('target', 16)} Luyện điểm yếu</button></div>
       <div style="margin-top:12px">${ex.map(e => examRow(e, subs)).join('')}</div>
       <details style="margin-top:10px" ${my.length ? 'open' : ''}><summary><b>Bản đồ năng lực của em</b> <span class="xs muted">(theo nội dung & mức độ trong ma trận)</span></summary><div style="margin-top:8px">${my.length ? mxHeatHTML(s, (ri, l) => A.cell[ri + '_' + l], { yc: true }) : '<p class="small muted">Làm ít nhất một đề để hệ thống vẽ bản đồ năng lực.</p>'}</div></details></div>`;
   }).join('');
