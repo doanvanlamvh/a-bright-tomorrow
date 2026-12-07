@@ -255,6 +255,9 @@ label.dis{opacity:.55;pointer-events:none}
 .ra{margin:6px 0 6px 22px;padding:6px 10px;background:#f0fdf4;border-left:3px solid var(--ok);border-radius:6px}.ra b{color:#15803d}.ra.note{background:#fffbeb;border-color:#f59e0b}.ra.note b{color:#b45309}
 .rp{margin:3px 0}.rgap{height:6px}.qc .rq{margin:6px 0 2px}.qc .rsub{margin-left:8px}
 @media(max-width:700px){.ropts.c4{grid-template-columns:repeat(2,minmax(0,1fr))}.ropts.c2{grid-template-columns:1fr}}
+.ai-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:start}.aikt td{vertical-align:middle}.aikt tr.off{opacity:.5}.inp.sm{padding:5px 8px;font-size:13px}
+.ladder{display:flex;flex-direction:column;gap:4px}.lrow{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:5px 8px;font-size:13px;background:#fff}.lrow.off{opacity:.45}.lrow b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lrow .lno{width:20px;height:20px;border-radius:50%;background:var(--pri-soft);color:var(--pri);font-weight:700;font-size:11px;display:grid;place-items:center}.lrow .btn{padding:2px 7px}
+@media(max-width:1000px){.ai-grid{grid-template-columns:1fr}}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.kpis>div{background:var(--bg);border-radius:12px;padding:10px 14px}.kpis span{display:block;font-size:12px;color:var(--muted)}.kpis b{font-size:22px}
 .srci{display:block;padding:4px 2px;font-size:13.5px;cursor:pointer}.srci:hover{background:var(--bg)}
 .clamp{max-height:3.2em;overflow:hidden}.clamp .qimg{display:none}
@@ -1134,9 +1137,6 @@ async function seedLocal() {
 /* =====================================================================
    8. AI (Gemini / OpenAI / Claude) – khoá API lưu trên máy giáo viên
    ===================================================================== */
-const AI_DEF = { provider: 'gemini', model: '', key: '' };
-const AI_MODELS = { gemini: 'gemini-2.5-flash', openai: 'gpt-4o-mini', anthropic: 'claude-sonnet-5-5' };
-const getAI = () => ({ ...AI_DEF, ...lsGet('ai', {}) });
 const FORMAT_SPEC = String.raw`ĐỊNH DẠNG BẮT BUỘC (văn bản thuần, KHÔNG markdown, KHÔNG code block):
 - Mỗi câu bắt đầu bằng "Câu n." rồi nhãn loại câu: [TN] trắc nghiệm 4 phương án, [ĐS] đúng/sai, [TLN] trả lời ngắn, [TL] tự luận. Có thể thêm [Chủ đề: ...] và mức độ [NB]/[TH]/[VD]/[VDC].
 - MỌI công thức, số, biến đều viết LaTeX trong cặp dấu $...$ (ví dụ $x^2-5x+6=0$, $\dfrac{a}{b}$, $\sqrt{x}$, $\widehat{ABC}=90^\circ$, $\triangle ABC$, hệ: $\begin{cases}x+y=5\\x-y=1\end{cases}$). Số thập phân dùng dấu phẩy: $2,5$. Toạ độ: $(1;2)$.
@@ -1166,28 +1166,178 @@ Lời giải: $\dfrac{3}{6}+\dfrac{2}{6}=\dfrac{5}{6}$.
 Câu 4. [TL] (1 điểm) Giải phương trình $x^2-5x+6=0$.
 Đáp án: $x=2$; $x=3$
 Lời giải: $\Delta=25-24=1$ nên $x_1=3$, $x_2=2$.`;
-async function callAI(prompt, file) {
-  const c = getAI(); if (!c.key) throw new Error('Chưa có API key – vào mục "Cài đặt AI" để nhập.');
-  const model = c.model || AI_MODELS[c.provider];
-  let r, j;
-  if (c.provider === 'gemini') {
-    const parts = [{ text: prompt }]; if (file) parts.push({ inline_data: { mime_type: file.mime, data: file.b64 } });
-    r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(c.key)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.4 } }) });
-    j = await r.json(); if (!r.ok) throw new Error(j.error?.message || ('Lỗi ' + r.status));
-    return (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
-  }
-  if (c.provider === 'openai') {
-    const content = [{ type: 'text', text: prompt }]; if (file) { if (!file.mime.startsWith('image/')) throw new Error('OpenAI ở đây chỉ nhận ảnh – hãy dùng Gemini hoặc Claude cho PDF.'); content.push({ type: 'image_url', image_url: { url: `data:${file.mime};base64,${file.b64}` } }); }
-    r = await fetch('https://api.openai.com/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + c.key }, body: JSON.stringify({ model, temperature: 0.4, messages: [{ role: 'user', content }] }) });
-    j = await r.json(); if (!r.ok) throw new Error(j.error?.message || ('Lỗi ' + r.status));
-    return j.choices?.[0]?.message?.content || '';
-  }
-  const content = []; if (file) content.push(file.mime === 'application/pdf' ? { type: 'document', source: { type: 'base64', media_type: file.mime, data: file.b64 } } : { type: 'image', source: { type: 'base64', media_type: file.mime, data: file.b64 } });
-  content.push({ type: 'text', text: prompt });
-  r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': c.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }, body: JSON.stringify({ model, max_tokens: 8000, messages: [{ role: 'user', content }] }) });
-  j = await r.json(); if (!r.ok) throw new Error(j.error?.message || ('Lỗi ' + r.status));
-  return (j.content || []).map(p => p.text || '').join('');
+/* =====================================================================
+   8. AI – NHIỀU KHOÁ API, THANG MODEL TỪ THẤP ĐẾN CAO, TỰ CHIA VIỆC & TỰ CHUYỂN KHI HẾT HẠN MỨC
+   - Khoá lưu trên trình duyệt máy này (localStorage); Admin có thể bật "dùng chung" cho giáo viên.
+   - Gemini: hạn mức tính THEO DỰ ÁN Google (không theo khoá) → nhiều khoá chỉ có ích khi thuộc các dự án / tài khoản khác nhau.
+   ===================================================================== */
+const AI_MODELS = { gemini: 'gemini-2.5-flash', openai: 'gpt-4o-mini', anthropic: 'claude-sonnet-5-5' };
+const AI_PROV = { gemini: 'Google Gemini', openai: 'OpenAI (ChatGPT)', anthropic: 'Anthropic Claude' };
+// Thang model Gemini mặc định (khi chưa quét được danh sách thực tế từ Google). Thứ tự: thấp → cao.
+const GEM_DEFAULT = ['gemini-2.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-2.5-pro'];
+const AIK = {
+  keys: () => lsGet('aikeys', null) ?? AIK.migrate(),
+  setKeys: k => lsSet('aikeys', k),
+  migrate() { const o = lsGet('ai', {}); const k = o.key ? [{ id: 'k' + uid(), provider: o.provider || 'gemini', key: o.key, model: o.provider !== 'gemini' ? o.model || '' : '', label: 'Khoá 1', on: true }] : []; lsSet('aikeys', k); return k; },
+  ladder: () => lsGet('ailadder', null) || GEM_DEFAULT.map(id => ({ id, on: true })),
+  setLadder: l => lsSet('ailadder', l),
+  opt: () => ({ hardFlash: true, perKey: 2, ...lsGet('aiopt', {}) }),
+  st: () => { const s = lsGet('aistate', {}); const today = new Date().toISOString().slice(0, 10); if (s.day !== today) { s.day = today; s.n = {}; s.fail = {}; } s.cool = s.cool || {}; s.bad = s.bad || {}; s.n = s.n || {}; s.fail = s.fail || {}; s.log = s.log || []; return s; },
+  saveSt: s => lsSet('aistate', s),
+  shared: []   // khoá dùng chung do Admin chia sẻ (nạp lúc đăng nhập)
+};
+const allKeys = () => { const own = AIK.keys().filter(k => k.on !== false && k.key); const ids = new Set(own.map(k => k.key)); return [...own, ...AIK.shared.filter(k => !ids.has(k.key)).map(k => ({ ...k, sharedFrom: true }))]; };
+const aiReady = need => allKeys().some(k => need === 'pdf' ? k.provider !== 'openai' : true);
+const getAI = () => { const k = allKeys()[0]; return k ? { provider: k.provider, key: k.key, model: k.model || '' } : { provider: 'gemini', key: '', model: '' }; }; // tương thích code cũ
+async function loadSharedAI() { try { if (!ME || ME.role === 'student') return; const d = await Store.get('config', 'aipool'); AIK.shared = (d?.keys || []).map(k => ({ ...k, key: atob(String(k.k || '').split('').reverse().join('')) })).filter(k => k.key); } catch (e) { AIK.shared = []; } }
+const msToPTMidnight = () => { const now = new Date(); const pt = new Date(now.toLocaleString('en-US', { timeZone: 'America/Los_Angeles' })); const nx = new Date(pt); nx.setHours(24, 0, 30, 0); return nx - pt; };
+const aiRunning = {}; let aiLastStart = {}; const aiWaiters = [];
+const AI_TIER = id => /lite/.test(id) ? 0 : /pro|ultra/.test(id) ? 2 : /flash/.test(id) ? 1 : 3;
+function aiCandidates(opt = {}) {
+  const o = AIK.opt(); const S = AIK.st(); const now = Date.now(); const keys = allKeys(); const out = [];
+  let ladder = AIK.ladder().filter(m => m.on !== false).map(m => m.id);
+  if (opt.hard && o.hardFlash) { const hi = ladder.filter(id => AI_TIER(id) >= 1), lo = ladder.filter(id => AI_TIER(id) < 1); ladder = [...hi, ...lo]; }
+  for (const m of ladder) for (const k of keys.filter(k => k.provider === 'gemini')) out.push({ k, model: m });
+  for (const k of keys.filter(k => k.provider !== 'gemini')) out.push({ k, model: k.model || AI_MODELS[k.provider] });
+  return out.filter(c => !S.bad[c.k.id] && !(S.cool[c.k.id + '|' + c.model] > now) && !(S.cool[c.k.id + '|*'] > now));
 }
+function aiLog(e) { const S = AIK.st(); S.log.unshift({ t: Date.now(), ...e }); S.log = S.log.slice(0, 40); AIK.saveSt(S); }
+function aiCool(c, ms, why) { const S = AIK.st(); S.cool[c.k.id + '|' + c.model] = Date.now() + ms; S.fail[c.k.id + '|' + c.model] = why; AIK.saveSt(S); }
+function aiKeyDown(c, ms, why) { const S = AIK.st(); S.cool[c.k.id + '|*'] = Date.now() + ms; S.fail[c.k.id + '|*'] = why; AIK.saveSt(S); }
+function aiBad(c, why) { const S = AIK.st(); S.bad[c.k.id] = why; AIK.saveSt(S); }
+const aiSlotFree = k => (aiRunning[k.id] || 0) < Math.max(1, AIK.opt().perKey);
+async function aiAcquire(opt) {
+  // chọn ứng viên: theo thứ tự thang model, trong cùng model chọn khoá đang rảnh nhất → tự chia việc khi chạy song song
+  for (;;) {
+    const cs = aiCandidates(opt).filter(c => !opt.skip.has(c.k.id + '|' + c.model));
+    if (!cs.length) return null;
+    const firstModel = cs[0].model; const same = cs.filter(c => c.model === firstModel && aiSlotFree(c.k)).sort((a, b) => (aiRunning[a.k.id] || 0) - (aiRunning[b.k.id] || 0) || (aiLastStart[a.k.id] || 0) - (aiLastStart[b.k.id] || 0));
+    const pick = same[0] || cs.find(c => aiSlotFree(c.k));
+    if (pick) { const gap = 1100 - (Date.now() - (aiLastStart[pick.k.id] || 0)); if (gap > 0) await new Promise(r => setTimeout(r, gap)); aiRunning[pick.k.id] = (aiRunning[pick.k.id] || 0) + 1; aiLastStart[pick.k.id] = Date.now(); return pick; }
+    await new Promise(r => aiWaiters.push(r)); // mọi khoá đang bận → chờ một lượt xong
+  }
+}
+function aiRelease(c) { aiRunning[c.k.id] = Math.max(0, (aiRunning[c.k.id] || 1) - 1); const w = aiWaiters.splice(0); w.forEach(f => f()); }
+class AIErr extends Error { constructor(kind, msg, ms) { super(msg); this.kind = kind; this.ms = ms; } }
+function aiClassify(prov, status, j, txt) {
+  const e = j?.error || {}; const msg = String(e.message || txt || ('HTTP ' + status)); const m = msg.toLowerCase();
+  if (prov === 'gemini') {
+    const det = JSON.stringify(e.details || []);
+    if (status === 429 || e.status === 'RESOURCE_EXHAUSTED') { const day = /perday|per_day|requests per day|daily/i.test(det + msg); const rd = (det.match(/"retryDelay":"(\d+(?:\.\d+)?)s"/) || [])[1]; return new AIErr(day ? 'day' : 'rate', msg, day ? msToPTMidnight() : Math.max(15e3, (+rd || 45) * 1000 + 1500)); }
+    if (status === 404 || e.status === 'NOT_FOUND') return new AIErr('model', msg, 7 * 864e5);
+    if (status === 400 && /api key not valid|api_key_invalid/i.test(det + msg)) return new AIErr('key', 'Khoá không hợp lệ');
+    if (status === 403) return new AIErr(/leaked|reported/i.test(msg) ? 'key' : 'key', /leaked/i.test(msg) ? 'Khoá đã bị Google khoá (lộ khoá) – hãy tạo khoá mới' : msg);
+    if (status === 400 && /location|region|country/i.test(m)) return new AIErr('key', 'Khu vực không được hỗ trợ: ' + msg);
+    if (status === 400 && /model|not supported|thinking/i.test(m)) return new AIErr('model', msg, 864e5);
+    if (status >= 500 || e.status === 'UNAVAILABLE' || e.status === 'INTERNAL') return new AIErr('busy', msg, 25e3);
+    return new AIErr('req', msg);
+  }
+  if (status === 401 || status === 403) return new AIErr('key', msg);
+  if (status === 429) return /insufficient_quota|credit|billing/i.test(m) ? new AIErr('day', msg, 864e5) : new AIErr('rate', msg, 40e3);
+  if (status === 404) return new AIErr('model', msg, 864e5);
+  if (status >= 500 || status === 529) return new AIErr('busy', msg, 25e3);
+  return new AIErr('req', msg);
+}
+async function aiOnce(c, prompt, file, ms) {
+  const ac = new AbortController(); const to = setTimeout(() => ac.abort(), ms); const { k, model } = c; let r, j, txt = '';
+  try {
+    if (k.provider === 'gemini') {
+      const parts = [{ text: prompt }]; if (file) parts.push({ inline_data: { mime_type: file.mime, data: file.b64 } });
+      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(k.key)}`, { method: 'POST', signal: ac.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.4, maxOutputTokens: 32768 } }) });
+      txt = await r.text(); try { j = JSON.parse(txt); } catch (e) { j = null; }
+      if (!r.ok) throw aiClassify('gemini', r.status, j, txt);
+      const cand = j?.candidates?.[0]; const out = (cand?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
+      if (!out.trim()) throw new AIErr('empty', j?.promptFeedback?.blockReason ? 'Nội dung bị chặn: ' + j.promptFeedback.blockReason : 'Model trả về rỗng (' + (cand?.finishReason || 'không rõ') + ')', 60e3);
+      return { text: out, cut: cand?.finishReason === 'MAX_TOKENS' };
+    }
+    if (k.provider === 'openai') {
+      const content = [{ type: 'text', text: prompt }]; if (file) { if (!file.mime.startsWith('image/')) throw new AIErr('skip', 'OpenAI không đọc PDF'); content.push({ type: 'image_url', image_url: { url: `data:${file.mime};base64,${file.b64}` } }); }
+      r = await fetch('https://api.openai.com/v1/chat/completions', { method: 'POST', signal: ac.signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + k.key }, body: JSON.stringify({ model, temperature: 0.4, messages: [{ role: 'user', content }] }) });
+      txt = await r.text(); try { j = JSON.parse(txt); } catch (e) { }
+      if (!r.ok) throw aiClassify('openai', r.status, j, txt);
+      return { text: j?.choices?.[0]?.message?.content || '', cut: j?.choices?.[0]?.finish_reason === 'length' };
+    }
+    const content = []; if (file) content.push(file.mime === 'application/pdf' ? { type: 'document', source: { type: 'base64', media_type: file.mime, data: file.b64 } } : { type: 'image', source: { type: 'base64', media_type: file.mime, data: file.b64 } });
+    content.push({ type: 'text', text: prompt });
+    r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal: ac.signal, headers: { 'Content-Type': 'application/json', 'x-api-key': k.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }, body: JSON.stringify({ model, max_tokens: 16000, messages: [{ role: 'user', content }] }) });
+    txt = await r.text(); try { j = JSON.parse(txt); } catch (e) { }
+    if (!r.ok) throw aiClassify('anthropic', r.status, j, txt);
+    return { text: (j?.content || []).map(p => p.text || '').join(''), cut: j?.stop_reason === 'max_tokens' };
+  } catch (e) {
+    if (e instanceof AIErr) throw e;
+    if (e.name === 'AbortError') throw new AIErr('busy', 'Quá thời gian chờ (' + Math.round(ms / 1000) + ' giây)', 30e3);
+    throw new AIErr('net', 'Lỗi mạng: ' + e.message, 15e3);
+  } finally { clearTimeout(to); }
+}
+let aiNoticeAt = 0;
+const aiNotice = s => { if (Date.now() - aiNoticeAt > 4000) { aiNoticeAt = Date.now(); toast(s); } };
+const kLabel = k => (k.label || 'Khoá') + (k.sharedFrom ? ' (dùng chung)' : '');
+// Gọi AI: tự chọn khoá + model, gặp lỗi hạn mức / quá tải thì chuyển khoá, rồi chuyển model cao hơn; nhiều lời gọi song song được chia đều cho các khoá
+async function callAI(prompt, file, opt = {}) {
+  if (!allKeys().length) throw new Error('Chưa có API key – vào mục "Cài đặt AI" để thêm khoá.');
+  opt = { hard: !!file, ...opt, skip: new Set() }; const ms = file ? 240e3 : 150e3; const errs = []; let waited = 0;
+  for (let round = 0; round < 60; round++) {
+    const c = await aiAcquire(opt);
+    if (!c) {
+      // không còn ứng viên: nếu có khoá sắp hồi (≤ 70 giây) thì chờ, ngược lại báo lỗi rõ ràng
+      const S = AIK.st(); const now = Date.now(); const soon = Object.entries(S.cool).filter(([id, t]) => t > now && allKeys().some(k => id.startsWith(k.id + '|'))).map(([, t]) => t - now).sort((a, b) => a - b)[0];
+      if (soon != null && soon <= 70e3 && waited < 150e3) { aiNotice(`Các khoá đang chạm hạn mức – tự chờ ${Math.ceil(soon / 1000)} giây rồi thử lại…`); await new Promise(r => setTimeout(r, soon + 500)); waited += soon; opt.skip.clear(); continue; }
+      throw new Error(aiExplain(errs));
+    }
+    const t0 = Date.now();
+    try {
+      const r = await aiOnce(c, prompt, file, ms);
+      const S = AIK.st(); const key = c.k.id + '|' + c.model; S.n[key] = (S.n[key] || 0) + 1; delete S.fail[key]; AIK.saveSt(S);
+      aiLog({ k: kLabel(c.k), m: c.model, ms: Date.now() - t0, ok: 1, len: prompt.length });
+      if (r.cut) toast('AI trả lời bị cắt ngắn do quá dài – nên chia nhỏ nội dung', 'bad');
+      return r.text;
+    } catch (e) {
+      errs.push({ c, e }); aiLog({ k: kLabel(c.k), m: c.model, ms: Date.now() - t0, ok: 0, err: e.kind + ': ' + String(e.message).slice(0, 140) });
+      if (e.kind === 'key') { aiBad(c, e.message); aiNotice(`${kLabel(c.k)}: ${e.message} – chuyển khoá khác…`); }
+      else if (e.kind === 'day') { aiCool(c, e.ms, 'Hết hạn mức trong ngày'); aiNotice(`${kLabel(c.k)} · ${c.model} hết hạn mức hôm nay – chuyển tiếp…`); }
+      else if (e.kind === 'rate') { aiCool(c, e.ms, 'Quá số lượt/phút'); aiNotice(`${kLabel(c.k)} · ${c.model} quá số lượt/phút – chuyển tiếp…`); }
+      else if (e.kind === 'model') aiCool(c, e.ms, 'Model không dùng được: ' + e.message.slice(0, 80));
+      else if (e.kind === 'busy' || e.kind === 'empty') { aiCool(c, e.ms, e.message.slice(0, 80)); }
+      else if (e.kind === 'net') { aiKeyDown(c, e.ms, e.message); }
+      else if (e.kind === 'skip') opt.skip.add(c.k.id + '|' + c.model);
+      else { opt.skip.add(c.k.id + '|' + c.model); if (errs.filter(x => x.e.kind === 'req').length >= 2) throw new Error('AI báo lỗi yêu cầu: ' + e.message); }
+    } finally { aiRelease(c); }
+  }
+  throw new Error(aiExplain(errs));
+}
+function aiExplain(errs) {
+  const kinds = new Set(errs.map(x => x.e.kind)); const keys = allKeys();
+  if (!errs.length) { const S = AIK.st(); const allBad = keys.every(k => S.bad[k.id]); return allBad ? 'Tất cả khoá API đều không hợp lệ hoặc bị khoá – vào "Cài đặt AI" để kiểm tra / thêm khoá mới.' : 'Tất cả khoá / model đang tạm nghỉ do hết hạn mức. Hạn mức miễn phí của Gemini đặt lại lúc 0 giờ giờ Mỹ (khoảng 14–15 giờ chiều giờ Việt Nam). Hãy thêm khoá từ tài khoản Google khác ở "Cài đặt AI".'; }
+  if ([...kinds].every(k => k === 'day' || k === 'rate')) return 'Các khoá đều đã chạm hạn mức miễn phí. Hãy thêm khoá API từ tài khoản Google KHÁC (hạn mức tính theo dự án, không theo khoá) hoặc thử lại sau 14–15 giờ chiều.';
+  const last = errs[errs.length - 1].e; return 'Không gọi được AI: ' + last.message;
+}
+// Chạy nhiều việc AI song song (số luồng = số khoá × số luồng mỗi khoá), giữ đúng thứ tự kết quả
+async function aiPool(tasks, onProgress) {
+  const n = Math.max(1, Math.min(tasks.length, allKeys().length * Math.max(1, AIK.opt().perKey))); const out = new Array(tasks.length); let i = 0, done = 0; const errs = [];
+  await Promise.all(Array.from({ length: n }, async () => { while (i < tasks.length) { const k = i++; try { out[k] = await tasks[k](); } catch (e) { out[k] = null; errs.push(e); } done++; onProgress && onProgress(done, tasks.length); } }));
+  if (errs.length === tasks.length && errs.length) throw errs[0];
+  if (errs.length) toast(`${errs.length}/${tasks.length} phần AI chưa xử lí được: ${errs[0].message}`, 'bad');
+  return out;
+}
+// Chuyển đề dài sang LaTeX: tự chia theo câu thành nhiều phần, chạy song song trên các khoá rồi ghép & đánh lại số câu
+async function aiConvert(text, solve, onProgress) {
+  const T = String(text || ''); const blocks = T.split(/(?=^\s*(?:Câu|Bài)\s*\d+\s*[.:)])/m);
+  if (T.length < 7000 || blocks.length < 8) return cleanAI(await callAI(convPrompt(solve) + '\n\nNỘI DUNG ĐỀ:\n' + T));
+  const chunks = []; let cur = '';
+  for (const b of blocks) { if (cur && (cur.length + b.length > 6000)) { chunks.push(cur); cur = ''; } cur += b; }
+  if (cur) chunks.push(cur);
+  const outs = await aiPool(chunks.map(ch => () => callAI(convPrompt(solve) + '\n\nNỘI DUNG ĐỀ (một phần của đề dài – giữ nguyên số thứ tự câu):\n' + ch).then(cleanAI)), onProgress);
+  let n = 0; return outs.map((o, i) => o == null ? chunks[i] : o).join('\n').replace(/^(\s*)Câu\s*\d+\s*\./gm, (m, s) => `${s}Câu ${++n}.`);
+}
+// Quét danh sách model thật của một khoá Gemini (chỉ model sinh văn bản)
+async function gemListModels(key) {
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=' + encodeURIComponent(key)); const j = await r.json();
+  if (!r.ok) throw aiClassify('gemini', r.status, j, '');
+  return (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace(/^models\//, ''))
+    .filter(id => /^gemini-/.test(id) && !/tts|image|embedding|live|audio|native|robotics|computer|aqa|learnlm|veo|imagen|lyria|omni|translate|banana|latest|exp|thinking|-\d{3,}$|customtools/i.test(id));
+}
+const gemRank = id => { const v = (id.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || '0'; return AI_TIER(id) * 1000 + (/preview/.test(id) ? 500 : 0) + parseFloat(v) * 10; };
+
 const cleanAI = s => String(s).replace(/```[a-z]*\n?/gi, '').replace(/```/g, '').replace(/^\s*\*\*(Câu\s*\d+)/gim, '$1').trim();
 function genPrompt(o) {
   return `Bạn là giáo viên Toán THCS giỏi ở Việt Nam, soạn đề theo Chương trình GDPT 2018 (sách Kết nối tri thức với cuộc sống).
@@ -2000,6 +2150,7 @@ function navItems() {
 const TITLES = { outline: 'Đề cương ôn tập', mxprac: 'Ôn luyện: ma trận, đặc tả & đề thi', hsg: 'Toán Học sinh giỏi', home: 'Trang chủ', practice: 'Lấy bài tập', tests: 'Làm bài kiểm tra', myresults: 'Kết quả của tôi', account: 'Tài khoản', dash: 'Tổng quan', exams: 'Đề kiểm tra', examEdit: 'Soạn đề', examResults: 'Kết quả bài kiểm tra', result: 'Kết quả bài làm', bank: 'Ngân hàng câu hỏi', classes: 'Lớp học & Học sinh', users: 'Quản lý người dùng', aisettings: 'Cài đặt AI' };
 const NAV_PARENT = { examEdit: 'exams', examResults: 'exams', result: '' };
 function startApp() {
+  loadSharedAI();
   if (ME && ME.role !== 'student') hashPw(DEF_PW).then(h => { if (ME && ME.pass === h) setTimeout(() => { const t = document.createElement('div'); t.className = 'toast bad'; t.textContent = 'Tài khoản của bạn đang dùng mật khẩu mặc định. Hãy đổi mật khẩu ngay ở mục Tài khoản để người khác không đăng nhập được.'; $('#toasts').appendChild(t); setTimeout(() => t.remove(), 9000); }, 1200); }).catch(() => { });
   root().innerHTML = `<div class="shell"><aside class="side" id="side"><div class="brand"><div class="logo">π</div><div><b>${esc(APP.name)}</b><small>${esc(APP.subtitle)}</small></div></div>
     <nav class="nav" id="nav"></nav>
@@ -2753,7 +2904,7 @@ VIEWS.examEdit = async (el, p) => {
     if (t === 'bank') { const tps = [...new Set(bank.filter(q => +q.grade === g).map(q => q.topic).filter(Boolean))]; pane.innerHTML = `<div class="row"><div class="fld"><label>Chủ đề (khối ${g})</label><select id="bkTp" class="inp"><option value="">Tất cả chủ đề</option>${tps.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>${TYPES.map(k => `<div class="fld" style="min-width:100px"><label>${TYPE_SHORT[k]} <span class="muted">(${bank.filter(q => +q.grade === g && q.type === k).length})</span></label><input id="bk_${k}" type="number" min="0" class="inp" value="${{ mc: 4, tf: 2, sa: 2, es: 1 }[k]}"></div>`).join('')}</div><button class="btn pri" id="bBk">${ic('shuffle', 16)} Bốc ngẫu nhiên & thêm vào đề</button>`; }
     if (t === 'ai') pane.innerHTML = `<div class="row"><div class="fld" style="flex:2"><label>Nội dung / chủ đề (khối ${g})</label><input id="aiTp" class="inp" placeholder="VD: Phương trình bậc hai một ẩn, định lí Vi-ét"></div><div class="fld"><label>Mức độ</label><select id="aiLv" class="inp"><option>40% nhận biết, 30% thông hiểu, 20% vận dụng, 10% vận dụng cao</option><option>Chủ yếu nhận biết – thông hiểu</option><option>Chủ yếu vận dụng – vận dụng cao</option></select></div></div>
       <div class="row">${TYPES.map(k => `<div class="fld" style="min-width:100px"><label>${TYPE_SHORT[k]}</label><input id="ai_${k}" type="number" min="0" class="inp" value="${{ mc: 8, tf: 2, sa: 4, es: 2 }[k]}"></div>`).join('')}<div class="fld" style="flex:2"><label>Yêu cầu thêm</label><input id="aiEx" class="inp" placeholder="VD: có 1 bài toán thực tế"></div></div>
-      <div class="row"><button class="btn pri" id="bAi">${ic('sparkles', 16)} AI tạo đề</button><span class="small muted">Dùng khoá API ở mục <a data-go="aisettings">Cài đặt AI</a> (${esc(getAI().provider)}). Đề tạo xong được thêm vào ô soạn để thầy cô kiểm tra lại.</span></div>`;
+      <div class="row"><button class="btn pri" id="bAi">${ic('sparkles', 16)} AI tạo đề</button><span class="small muted">Dùng khoá API ở mục <a data-go="aisettings">Cài đặt AI</a> (${allKeys().length} khoá). Đề tạo xong được thêm vào ô soạn để thầy cô kiểm tra lại.</span></div>`;
     if (t === 'file') pane.innerHTML = `<div class="row"><input type="file" id="fIn" class="inp" style="max-width:380px" accept="image/*,.pdf,.docx,.txt,.tex,.md"><label class="tg"><input type="checkbox" id="fSolve" checked><i></i>AI tự giải nếu thiếu đáp án</label></div>
       <p class="small muted">Ảnh chụp / PDF: AI đọc và chuyển sang định dạng chuẩn + LaTeX. Word (.docx) / văn bản: trích nội dung, có thể đưa thẳng vào đề hoặc nhờ AI chuẩn hoá.</p>
       <div id="fRes"></div>`;
@@ -2790,7 +2941,7 @@ VIEWS.examEdit = async (el, p) => {
     if (id === 'mxGo') {
       const btn = e.target.closest('button'); const src = $('#mxSrc').value;
       busy(btn, async () => {
-        if (src !== 'bank' && !getAI().key) throw new Error('Chế độ này cần AI – vào "Cài đặt AI" để nhập API key, hoặc chọn "Chỉ lấy từ ngân hàng".');
+        if (src !== 'bank' && !aiReady()) throw new Error('Chế độ này cần AI – vào "Cài đặt AI" để nhập API key, hoặc chọn "Chỉ lấy từ ngân hàng".');
         const r = await buildFromMatrix(MX, src, bank, msg => { btn.innerHTML = `<span class="spin"></span> ${msg}`; });
         const need = r.needs.reduce((a, x) => a + x.n, 0), got = r.qs.length;
         const has = !!ta.value.trim();
@@ -2832,7 +2983,7 @@ VIEWS.examEdit = async (el, p) => {
     if (bF) {
       const raw = $('#fRaw')?.value || '';
       if (bF.dataset.fact === 'keep') { append(raw); toast('Đã đưa vào đề', 'ok'); return; }
-      busy(bF, async () => { const out = cleanAI(await callAI(convPrompt($('#fSolve').checked) + (raw ? '\n\nNỘI DUNG ĐỀ:\n' + raw : ''), raw ? null : PEND)); const n = parseQuestions(out).length; if (!n) throw new Error('Không nhận dạng được câu hỏi nào'); append(out, ex.source); toast(`Đã chuyển đổi ${n} câu`, 'ok'); });
+      busy(bF, async () => { const out = raw ? await aiConvert(raw, $('#fSolve').checked) : cleanAI(await callAI(convPrompt($('#fSolve').checked), PEND)); const n = parseQuestions(out).length; if (!n) throw new Error('Không nhận dạng được câu hỏi nào'); append(out, ex.source); toast(`Đã chuyển đổi ${n} câu`, 'ok'); });
     }
   });
   let PEND = null;
@@ -3173,9 +3324,10 @@ async function buildFromMatrix(MX, src, bank, progress) {
     const chunks = []; let cur = [], cnt = 0;
     for (const x of miss) { const k = x.n - x.got.length; if (cnt && cnt + k > 8) { chunks.push(cur); cur = []; cnt = 0; } cur.push(x); cnt += k; }
     if (cur.length) chunks.push(cur);
+    progress && progress(`AI đang soạn ${chunks.length} phần${allKeys().length > 1 ? ' song song' : ''}…`);
+    const outsAll = await aiPool(chunks.map(ch => () => callAI(mxPrompt(MX.grade, ch))), (d, n) => progress && progress(`AI đã xong ${d}/${n} phần…`));
     for (let i = 0; i < chunks.length; i++) {
-      progress && progress(`AI đang soạn phần ${i + 1}/${chunks.length}…`);
-      const out = parseQuestions(cleanAI(await callAI(mxPrompt(MX.grade, chunks[i]))));
+      const out = outsAll[i] ? parseQuestions(cleanAI(outsAll[i])) : [];
       const pool = [...out];
       for (const x of chunks[i]) {
         const take = pred => { while (x.got.length < x.n) { const j = pool.findIndex(pred); if (j < 0) break; const q = pool.splice(j, 1)[0]; x.got.push({ ...q, topic: x.topic, level: LVTAG[x.l] }); x.ai++; } };
@@ -3343,7 +3495,7 @@ async function mxReadFile(file, grade) {
   if (/\.pdf$/i.test(file.name)) {
     let r = { grids: [], chars: 0 }; try { r = await pdfGrids(file); } catch (e) { console.warn(e); }
     grids = r.grids; const ok = grids.map(g => mxFromGrid(g, grade)).filter(m => m && m.rows.length);
-    const ai = getAI(); const aiOK = ai.key && ai.provider !== 'openai';
+    const aiOK = aiReady('pdf');
     if (!ok.length) {
       if (!aiOK) throw new Error(r.chars < 50 ? 'PDF này là bản scan (ảnh) – cần bật AI (Gemini hoặc Claude) ở mục "Cài đặt AI" để đọc, hoặc dùng file Word.' : 'Không nhận ra bảng ma trận trong PDF. Hãy dùng file Word (.docx) hoặc bật AI (Gemini/Claude) ở "Cài đặt AI" để đọc.');
       toast('Đang nhờ AI đọc ma trận trong PDF…'); const MX = await mxReadAI(file); MX.name = file.name.replace(/\.pdf$/i, ''); return { MX, nTables: 1, specs: MX.rows.some(r => r.yccd) ? 1 : 0, via: 'đọc bằng AI, hãy kiểm tra kĩ' };
@@ -3431,7 +3583,7 @@ async function mxUploadExam(g, cat, prov, done) {
   const ta = m.querySelector('#uTx'); const up = () => { const qs = parseQuestions(ta.value); m.querySelector('#uCnt').textContent = `Nhận dạng được ${qs.length} câu`; m.querySelector('#uPv').innerHTML = previewHTML(qs); };
   attachEditor(ta, up); up();
   m.querySelector('#uAuto').onclick = () => { ta.value = autoLatex(ta.value); up(); };
-  m.querySelector('#uAI').onclick = e => busy(e.currentTarget, async () => { ta.value = cleanAI(await callAI(convPrompt(true) + '\n\nNỘI DUNG ĐỀ:\n' + ta.value)); up(); });
+  m.querySelector('#uAI').onclick = e => busy(e.currentTarget, async () => { ta.value = await aiConvert(ta.value, true); up(); });
   m.querySelector('#uF').onchange = async e => {
     const f = e.target.files[0]; if (!f) return; e.target.value = '';
     try {
@@ -3831,12 +3983,13 @@ async function mxGenModal(MX, bank) {
   m.querySelector('#gOk').onclick = e => busy(e.target.closest('button'), async () => {
     prev(); const src = m.querySelector('#gS').value; const cls = [...m.querySelectorAll('#gC input[value]:checked')].map(x => x.value); const pub = !!m.querySelector('#gPub')?.checked;
     if (!cls.length && !pub) throw new Error('Hãy chọn lớp được giao bộ đề.');
-    if (src === 'mix' && R.exams.some(x => x.miss.length) && !getAI().key) throw new Error('Cần nhập API key ở “Cài đặt AI” để AI soạn bổ sung.');
+    if (src === 'mix' && R.exams.some(x => x.miss.length) && !aiReady()) throw new Error('Cần nhập API key ở “Cài đặt AI” để AI soạn bổ sung.');
     const sid = uid(), name = m.querySelector('#gN').value.trim() || MX.name || 'Bộ đề ôn luyện', T = +m.querySelector('#gT').value || 0;
     const set = { ...clone(DEF_SET), duration: T, attempts: +m.querySelector('#gA').value, shuffleQ: m.querySelector('#gSq').checked, shuffleOpt: m.querySelector('#gSo').checked, showAnswer: m.querySelector('#gSx').checked, showExplain: m.querySelector('#gSx').checked, instant: false, release: 'now', lateMin: 0, start: '', end: '', pts: { ...MX.pts } };
-    const ids = [];
+    const ids = []; const btn = m.querySelector('#gOk');
+    const fills = src === 'mix' ? await aiPool(R.exams.map(x => () => x.miss.length ? mxAIFill(MX, x.miss) : Promise.resolve([])), (d, n) => btn.innerHTML = `<span class="spin"></span> AI đã soạn bổ sung ${d}/${n} đề…`) : [];
     for (let k = 0; k < R.exams.length; k++) {
-      let qs = R.exams[k].qs; if (src === 'mix' && R.exams[k].miss.length) qs = qs.concat(await mxAIFill(MX, R.exams[k].miss, t => e.target.closest('button').innerHTML = `<span class="spin"></span> Đề ${k + 1}: ${t}`));
+      let qs = R.exams[k].qs; if (fills[k]) qs = qs.concat(fills[k]);
       qs = mxSortQs(qs); const id = uid(); ids.push(id);
       await Store.put('exams', { id, title: `${name} – Đề ${k + 1}`, grade: +MX.grade, kind: pub ? 'public' : 'class', source: 'matrix', seriesId: sid, seriesNo: k + 1, desc: `Đề ôn luyện theo ma trận “${MX.name || ''}”.`, questions: qs, src: qs.map((q, i) => qToText(q, i + 1)).join('\n'), settings: set, classes: cls, published: true, createdBy: ME.id, createdByName: ME.name, createdAt: Date.now() + k });
     }
@@ -3966,20 +4119,16 @@ function sameAns(q, a, b) {
 }
 async function aiVerify(qsIn) {
   const qs = clone(qsIn); if (!qs.length) throw new Error('Chưa có câu hỏi để kiểm tra');
-  if (!getAI().key) throw new Error('Chưa có API key – vào mục "Cài đặt AI" để nhập.');
+  if (!aiReady()) throw new Error('Chưa có API key – vào mục "Cài đặt AI" để thêm khoá.');
   let stop = false;
   const pm = modal(`<h3>${ic('sparkles', 20)} AI đang kiểm tra đáp án & lời giải</h3><p class="small muted" id="vMsg">Chuẩn bị…</p><div class="progress"><i id="vBar" style="width:0"></i></div><div class="mact"><button class="btn" id="vStop">Dừng</button></div>`, { sticky: true });
   pm.querySelector('#vStop').onclick = () => { stop = true; pm.querySelector('#vMsg').textContent = 'Đang dừng sau lượt hiện tại…'; };
   const all = qs.map((q, i) => ({ q, i })); const B = 5; const R = {};
   try {
-    for (let k = 0; k < all.length && !stop; k += B) {
-      const part = all.slice(k, k + B);
-      pm.querySelector('#vMsg').textContent = `Đang giải và đối chiếu câu ${k + 1}–${k + part.length} / ${all.length}…`;
-      pm.querySelector('#vBar').style.width = (k / all.length * 100) + '%';
-      let out = '';
-      try { out = await callAI(verifyPrompt(part)); } catch (e) { if (k === 0) throw e; toast('Lỗi một lượt kiểm tra: ' + e.message, 'bad'); continue; }
-      Object.assign(R, parseVerify(cleanAI(out)));
-    }
+    const parts = []; for (let k = 0; k < all.length; k += B) parts.push(all.slice(k, k + B));
+    const nk = allKeys().length; pm.querySelector('#vMsg').textContent = `Đang giải và đối chiếu ${all.length} câu (${parts.length} phần${nk > 1 ? `, chia cho ${nk} khoá chạy song song` : ''})…`;
+    const outs = await aiPool(parts.map(part => async () => { if (stop) return null; return callAI(verifyPrompt(part), null, { hard: true }); }), (d, n) => { pm.querySelector('#vBar').style.width = (d / n * 100) + '%'; pm.querySelector('#vMsg').textContent = `Đã xong ${d}/${n} phần…`; });
+    outs.forEach(out => { if (out) Object.assign(R, parseVerify(cleanAI(out))); });
   } finally { pm.remove(); }
   const rows = qs.map((q, i) => {
     const r = R[i + 1]; if (!r) return { q, i, none: true };
@@ -4164,8 +4313,7 @@ async function saveToBank(qs, meta) {
 let IMP_NAME = '';
 // PDF → câu hỏi: ưu tiên AI (đọc được công thức, cả PDF scan); không có AI thì trích chữ bằng pdf.js
 async function pdfToQuestions(f) {
-  const c = getAI();
-  if (c.key && c.provider !== 'openai') {
+  if (aiReady('pdf')) {
     toast('AI đang đọc file PDF… (có thể mất 1–2 phút)');
     return cleanAI(await callAI(convPrompt(true), { mime: 'application/pdf', b64: await readAsB64(f) }));
   }
@@ -4191,7 +4339,7 @@ function importModal(g0) { IMP_NAME = '';
   m.querySelector('#iHelp').onclick = helpFormat;
   m.querySelector('#iAuto').onclick = () => { ta.value = autoLatex(ta.value); up(); };
   m.querySelector('#iVer').onclick = e => busy(e.currentTarget, async () => { const r = await aiVerify(parseQuestions(ta.value)); if (r) { ta.value = r.map((q, i) => qToText(q, i + 1)).join('\n'); up(); } });
-  m.querySelector('#iAI').onclick = e => busy(e.currentTarget, async () => { ta.value = cleanAI(await callAI(convPrompt(true) + '\n\nNỘI DUNG ĐỀ:\n' + ta.value)); up(); });
+  m.querySelector('#iAI').onclick = e => busy(e.currentTarget, async () => { ta.value = await aiConvert(ta.value, true); up(); });
   m.querySelector('#iF').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try {
@@ -4432,7 +4580,7 @@ function hsgUpload(kind0, g0) {
   const ta = m.querySelector('#hTx'); const up = () => { const qs = parseQuestions(ta.value); m.querySelector('#hCnt').textContent = `Nhận dạng được ${qs.length} câu`; m.querySelector('#hPv').innerHTML = previewHTML(qs); };
   const kd = () => { const e = m.querySelector('#hK').value === 'exam'; m.querySelector('#hTmW').style.display = e ? '' : 'none'; m.querySelector('#hTl').textContent = e ? 'Tên đề' : 'Tên bộ bài (để đặt tên từng bài)'; };
   m.querySelector('#hK').onchange = kd; kd(); attachEditor(ta, up); up();
-  m.querySelector('#hAI').onclick = e => busy(e.currentTarget, async () => { ta.value = cleanAI(await callAI(convPrompt(true) + '\n\nNỘI DUNG:\n' + ta.value)); up(); });
+  m.querySelector('#hAI').onclick = e => busy(e.currentTarget, async () => { ta.value = await aiConvert(ta.value, true); up(); });
   m.querySelector('#hF').onchange = async e => {
     const f = e.target.files[0]; if (!f) return; e.target.value = '';
     try {
@@ -4589,17 +4737,90 @@ VIEWS.users = async (el, p) => {
 };
 
 VIEWS.aisettings = async el => {
-  const c = getAI();
-  el.innerHTML = `<div class="card" style="max-width:720px"><h3>${ic('sparkles')} Kết nối AI để tạo đề và chuyển đổi đề sang LaTeX</h3>
-    <p class="small muted" style="margin-top:-6px">Khoá API chỉ lưu trên trình duyệt của máy này, không gửi lên máy chủ của web.</p>
-    <div class="row"><div class="fld"><label>Nhà cung cấp</label><select id="aP" class="inp"><option value="gemini" ${c.provider === 'gemini' ? 'selected' : ''}>Google Gemini</option><option value="openai" ${c.provider === 'openai' ? 'selected' : ''}>OpenAI (ChatGPT)</option><option value="anthropic" ${c.provider === 'anthropic' ? 'selected' : ''}>Anthropic Claude</option></select></div><div class="fld"><label>Model (để trống = mặc định)</label><input id="aM" class="inp" value="${esc(c.model)}" placeholder="${AI_MODELS[c.provider]}"></div></div>
-    <div class="fld"><label>API key</label><input id="aK" type="password" class="inp" value="${esc(c.key)}" placeholder="Dán khoá API…"></div>
-    <div class="row"><button class="btn pri" id="aS">${ic('check', 16)} Lưu</button><button class="btn" id="aT">Kiểm tra kết nối</button><span id="aR" class="small"></span></div></div>`;
-  $('#aP').onchange = () => $('#aM').placeholder = AI_MODELS[$('#aP').value];
-  const save = () => lsSet('ai', { provider: $('#aP').value, model: $('#aM').value.trim(), key: $('#aK').value.trim() });
-  $('#aS').onclick = () => { save(); toast('Đã lưu cài đặt AI', 'ok'); };
-  $('#aT').onclick = e => busy(e.currentTarget, async () => { save(); const r = await callAI('Trả lời đúng một dòng: "Kết nối thành công". Sau đó viết công thức nghiệm phương trình bậc hai bằng LaTeX trong $...$.'); $('#aR').innerHTML = '<span class="pill ok">✓</span> ' + renderMath(r.slice(0, 200)); });
+  const isAdmin = ME.role === 'admin';
+  const fmtT = t => new Date(t).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) + (new Date(t).toDateString() !== new Date().toDateString() ? ' ' + new Date(t).toLocaleDateString('vi-VN') : '');
+  const mask = k => k.length > 12 ? k.slice(0, 6) + '…' + k.slice(-4) : '••••';
+  const render = () => {
+    const keys = AIK.keys(), L = AIK.ladder(), S = AIK.st(), O = AIK.opt(), now = Date.now();
+    const kStat = k => {
+      if (S.bad[k.id]) return `<span class="pill bad" title="${esc(S.bad[k.id])}">Lỗi khoá</span><div class="xs muted">${esc(S.bad[k.id]).slice(0, 70)}</div>`;
+      const kd = S.cool[k.id + '|*']; if (kd > now) return `<span class="pill warn">Tạm nghỉ đến ${fmtT(kd)}</span>`;
+      const ms = k.provider === 'gemini' ? L.filter(m => m.on !== false).map(m => m.id) : [k.model || AI_MODELS[k.provider]];
+      const cool = ms.filter(m => S.cool[k.id + '|' + m] > now);
+      if (cool.length === ms.length && ms.length) { const t = Math.min(...cool.map(m => S.cool[k.id + '|' + m])); return `<span class="pill warn">Hết hạn mức – hồi lúc ${fmtT(t)}</span>`; }
+      return `<span class="pill ok">Sẵn sàng</span>${cool.length ? `<div class="xs muted">${cool.length}/${ms.length} model đang nghỉ</div>` : ''}`;
+    };
+    const used = k => Object.entries(S.n).filter(([id]) => id.startsWith(k.id + '|')).reduce((a, [, v]) => a + v, 0);
+    const shared = AIK.shared.filter(s => !keys.some(k => k.key === s.key));
+    el.innerHTML = `<div class="card"><div class="row" style="margin-bottom:8px"><h3 style="margin:0;flex:1">${ic('sparkles')} Khoá API (${keys.length})</h3><button class="btn sm" id="kTestAll">${ic('refresh', 14)} Kiểm tra tất cả</button><button class="btn sm pri" id="kAdd">${ic('plus', 14)} Thêm khoá</button></div>
+      <p class="small muted" style="margin-top:0">Khoá lưu trên trình duyệt máy này. Có nhiều khoá, web tự <b>chia việc</b> cho các khoá chạy song song và tự <b>chuyển khoá / chuyển model</b> khi một khoá hết hạn mức.</p>
+      ${keys.length ? `<div class="tblwrap"><table class="tbl aikt"><thead><tr><th>Tên</th><th>Khoá</th><th>Trạng thái</th><th class="c">Hôm nay</th><th></th></tr></thead><tbody>${keys.map((k, i) => `<tr class="${k.on === false ? 'off' : ''}"><td><input class="inp sm" data-kl="${k.id}" value="${esc(k.label || 'Khoá ' + (i + 1))}" style="width:110px"><div class="xs muted">${AI_PROV[k.provider]}${k.provider !== 'gemini' ? ' · ' + esc(k.model || AI_MODELS[k.provider]) : ''}</div></td><td class="mono small" style="white-space:nowrap">${esc(mask(k.key))}${isAdmin ? `<label class="xs" style="display:block;margin-top:3px;font-family:inherit"><input type="checkbox" data-ksh="${k.id}" ${k.shared ? 'checked' : ''}> Dùng chung cho GV</label>` : ''}</td><td>${k.on === false ? '<span class="pill">Đã tắt</span>' : kStat(k)}</td><td class="c">${used(k)}</td><td style="white-space:nowrap"><button class="btn ghost sm" data-kt="${k.id}" title="Kiểm tra">${ic('check', 14)}</button><button class="btn ghost sm" data-kon="${k.id}" title="${k.on === false ? 'Bật' : 'Tắt'}">${ic(k.on === false ? 'eye' : 'lock', 14)}</button><button class="btn ghost sm danger" data-kd="${k.id}" title="Xoá">${ic('trash', 14)}</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="warnbox">Chưa có khoá nào. Bấm <b>Thêm khoá</b> (có thể dán nhiều khoá cùng lúc, mỗi dòng một khoá).</div>`}
+      ${shared.length ? `<p class="small" style="margin:10px 0 0">${ic('users', 14)} Đang dùng thêm <b>${shared.length}</b> khoá dùng chung do Admin cung cấp.</p>` : ''}
+      <div class="row" style="margin-top:10px"><button class="btn sm" id="kReset">${ic('refresh', 14)} Xoá trạng thái tạm nghỉ</button><label class="small">Mỗi khoá chạy song song tối đa <select id="oPer" class="inp sm" style="width:auto;display:inline-block">${[1, 2, 3].map(n => `<option ${O.perKey === n ? 'selected' : ''}>${n}</option>`).join('')}</select> việc</label></div>
+      <details class="small" style="margin-top:12px"><summary><b>Lấy khoá Gemini miễn phí & lưu ý hạn mức</b></summary><ol style="margin:8px 0;padding-left:18px;line-height:1.7"><li>Vào <b>aistudio.google.com/apikey</b>, đăng nhập Gmail → <b>Create API key</b> → sao chép.</li><li>Hạn mức miễn phí tính <b>theo dự án Google</b>, không theo khoá: nhiều khoá trong <b>cùng một dự án</b> không tăng hạn mức. Muốn tăng, tạo khoá ở <b>dự án khác</b> hoặc <b>tài khoản Gmail khác</b>.</li><li>Hạn mức theo ngày đặt lại lúc 0 giờ giờ Mỹ (khoảng 14–15 giờ chiều giờ Việt Nam). Web tự ghi nhận và tự dùng lại khoá khi đến giờ.</li><li>Không đưa khoá lên mạng công khai: Google sẽ khoá các khoá bị lộ.</li></ol></details></div>
+      <div class="grid2 ai-grid gap"><div class="card"><div class="row" style="margin-bottom:8px"><h3 style="margin:0;flex:1">${ic('layers')} Thang model Gemini (chạy từ trên xuống)</h3><button class="btn sm" id="mScan">${ic('refresh', 14)} Quét model từ Google</button></div>
+      <p class="small muted" style="margin-top:0">Web dùng model <b>thấp</b> trước (Flash-Lite: nhiều lượt miễn phí, nhanh), lỗi hoặc hết hạn mức thì lên model <b>cao</b> hơn. Dùng mũi tên để đổi thứ tự, bỏ tích để không dùng.</p>
+      <div class="ladder">${L.map((m, i) => { const t = AI_TIER(m.id); const cool = keys.filter(k => k.provider === 'gemini' && S.cool[k.id + '|' + m.id] > now).length; const gk = keys.filter(k => k.provider === 'gemini').length; return `<div class="lrow ${m.on === false ? 'off' : ''}"><span class="lno">${i + 1}</span><input type="checkbox" data-mon="${i}" ${m.on !== false ? 'checked' : ''}><b class="mono">${esc(m.id)}</b><span class="pill xs ${['ok', 'pri', 'warn', ''][t]}">${['Lite', 'Flash', 'Pro', 'Khác'][t]}</span>${/preview/.test(m.id) ? '<span class="pill xs">preview</span>' : ''}${cool ? `<span class="pill xs warn">${cool}/${gk} khoá đang nghỉ</span>` : ''}<span class="sp"></span><button class="btn ghost sm" data-mup="${i}" ${i ? '' : 'disabled'}>▲</button><button class="btn ghost sm" data-mdn="${i}" ${i < L.length - 1 ? '' : 'disabled'}>▼</button><button class="btn ghost sm danger" data-mdel="${i}">${ic('x', 13)}</button></div>`; }).join('')}</div>
+      <div class="row" style="margin-top:8px"><input class="inp sm" id="mNew" placeholder="Thêm model, VD: gemini-3.5-flash" style="flex:1"><button class="btn sm" id="mAdd">${ic('plus', 14)} Thêm</button><button class="btn sm ghost" id="mDef">Mặc định</button></div>
+      <label class="small" style="display:block;margin-top:10px"><input type="checkbox" id="oHard" ${O.hardFlash ? 'checked' : ''}> Việc khó (đọc PDF, giải & kiểm chứng đáp án) bắt đầu từ model <b>Flash</b> trở lên, Lite chỉ dùng dự phòng</label></div>
+    <div class="card"><div class="row" style="margin-bottom:6px"><h3 style="margin:0;flex:1">${ic('clipboard')} Nhật kí gọi AI gần đây</h3><button class="btn sm" id="aTest">${ic('sparkles', 14)} Gọi thử</button><span id="aR" class="small"></span></div>
+      ${S.log.length ? `<div class="tblwrap" style="max-height:300px"><table class="tbl"><thead><tr><th>Lúc</th><th>Khoá</th><th>Model</th><th class="c">Thời gian</th><th>Kết quả</th></tr></thead><tbody>${S.log.slice(0, 25).map(x => `<tr><td class="small">${new Date(x.t).toLocaleTimeString('vi-VN')}</td><td class="small">${esc(x.k)}</td><td class="mono small">${esc(x.m)}</td><td class="c small">${(x.ms / 1000).toFixed(1)} s</td><td class="small">${x.ok ? '<span class="pill ok xs">Thành công</span>' : `<span class="pill bad xs">Lỗi</span> <span class="muted">${esc(x.err || '')}</span>`}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">Chưa có lượt gọi nào.</p>'}</div></div>`;
+  };
+  const rerender = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
+  const saveShared = async () => { if (!isAdmin) return; const ks = AIK.keys().filter(k => k.shared && k.on !== false); await Store.put('config', { id: 'aipool', keys: ks.map(k => ({ id: k.id, provider: k.provider, model: k.model || '', label: k.label, k: btoa(k.key).split('').reverse().join('') })), updatedAt: Date.now() }); };
+  const testKey = async k => {
+    if (k.provider === 'gemini') { const ms = await gemListModels(k.key); return `${ms.length} model dùng được`; }
+    const c = { k, model: k.model || AI_MODELS[k.provider] }; await aiOnce(c, 'Trả lời: OK', null, 30e3); return 'Kết nối tốt';
+  };
+  render();
+  el.onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return; const keys = AIK.keys(); const L = AIK.ladder();
+    if (b.id === 'kAdd') {
+      const m = modal(`<h3>${ic('plus', 20)} Thêm khoá API</h3><div class="row"><div class="fld"><label>Nhà cung cấp</label><select id="nP" class="inp"><option value="gemini">Google Gemini (miễn phí)</option><option value="openai">OpenAI (ChatGPT)</option><option value="anthropic">Anthropic Claude</option></select></div><div class="fld" id="nMw" style="display:none"><label>Model</label><input id="nM" class="inp" placeholder=""></div></div>
+        <div class="fld"><label>Khoá API – có thể dán nhiều khoá, mỗi dòng một khoá</label><textarea id="nK" class="inp mono" rows="5" placeholder="AIza…&#10;AIza…"></textarea></div><label class="small"><input type="checkbox" id="nT" checked> Kiểm tra từng khoá ngay sau khi thêm</label>
+        <div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="nOk">${ic('check', 16)} Thêm</button></div>`);
+      m.querySelector('#nP').onchange = ev => { const p = ev.target.value; m.querySelector('#nMw').style.display = p === 'gemini' ? 'none' : ''; m.querySelector('#nM').placeholder = AI_MODELS[p]; };
+      m.querySelector('#nOk').onclick = ev => busy(ev.currentTarget, async () => {
+        const p = m.querySelector('#nP').value; const list = [...new Set(m.querySelector('#nK').value.split(/[\s,;]+/).map(x => x.trim()).filter(x => x.length > 15))];
+        if (!list.length) throw new Error('Chưa dán khoá nào'); const cur = AIK.keys(); let add = 0, msgs = [];
+        for (const key of list) { if (cur.some(k => k.key === key)) { msgs.push('trùng 1 khoá'); continue; } const k = { id: 'k' + uid(), provider: p, key, model: p !== 'gemini' ? m.querySelector('#nM').value.trim() : '', label: 'Khoá ' + (cur.length + 1), on: true }; cur.push(k); add++; }
+        AIK.setKeys(cur);
+        if (m.querySelector('#nT').checked) { for (const k of cur.slice(-add)) { try { msgs.push(`${k.label}: ${await testKey(k)}`); } catch (er) { msgs.push(`${k.label}: ${er.message}`); if (er.kind === 'key') { const S = AIK.st(); S.bad[k.id] = er.message; AIK.saveSt(S); } } } }
+        if (p === 'gemini' && add && AIK.ladder().length && !lsGet('ailadder', null)) { try { await scanModels(true); } catch (er) { } }
+        m.remove(); toast(`Đã thêm ${add} khoá${msgs.length ? ' · ' + msgs.slice(0, 4).join(' · ') : ''}`, 'ok'); rerender();
+      });
+      return;
+    }
+    if (b.dataset.kd) { if (!await ask('Xoá khoá này?', 'Xoá', true)) return; AIK.setKeys(keys.filter(k => k.id !== b.dataset.kd)); await saveShared(); rerender(); }
+    if (b.dataset.kon) { const k = keys.find(x => x.id === b.dataset.kon); k.on = k.on === false; AIK.setKeys(keys); await saveShared(); rerender(); }
+    if (b.dataset.kt) busy(b, async () => { const k = keys.find(x => x.id === b.dataset.kt); const S = AIK.st(); delete S.bad[k.id]; Object.keys(S.cool).filter(x => x.startsWith(k.id + '|')).forEach(x => delete S.cool[x]); AIK.saveSt(S); try { toast(`${k.label}: ${await testKey(k)}`, 'ok'); } catch (er) { if (er.kind === 'key') { const S2 = AIK.st(); S2.bad[k.id] = er.message; AIK.saveSt(S2); } toast(`${k.label}: ${er.message}`, 'bad'); } rerender(); });
+    if (b.id === 'kTestAll') busy(b, async () => { const out = []; for (const k of keys) { const S = AIK.st(); delete S.bad[k.id]; AIK.saveSt(S); try { out.push(`${k.label}: ${await testKey(k)}`); } catch (er) { if (er.kind === 'key') { const S2 = AIK.st(); S2.bad[k.id] = er.message; AIK.saveSt(S2); } out.push(`${k.label}: ✗ ${er.message.slice(0, 60)}`); } } toast(out.join(' · ') || 'Chưa có khoá', out.some(x => x.includes('✗')) ? 'bad' : 'ok'); rerender(); });
+    if (b.id === 'kReset') { const S = AIK.st(); S.cool = {}; S.bad = {}; S.fail = {}; AIK.saveSt(S); toast('Đã xoá trạng thái tạm nghỉ – web sẽ thử lại tất cả khoá', 'ok'); rerender(); }
+    if (b.dataset.mup || b.dataset.mdn) { const i = +(b.dataset.mup ?? b.dataset.mdn), j = b.dataset.mup != null ? i - 1 : i + 1; [L[i], L[j]] = [L[j], L[i]]; AIK.setLadder(L); rerender(); }
+    if (b.dataset.mdel) { L.splice(+b.dataset.mdel, 1); AIK.setLadder(L); rerender(); }
+    if (b.id === 'mAdd') { const v = $('#mNew').value.trim().replace(/^models\//, ''); if (!v) return; if (!L.some(m => m.id === v)) L.push({ id: v, on: true }); AIK.setLadder(L); rerender(); }
+    if (b.id === 'mDef') { AIK.setLadder(GEM_DEFAULT.map(id => ({ id, on: true }))); rerender(); }
+    if (b.id === 'mScan') busy(b, async () => { const n = await scanModels(false); toast(`Đã cập nhật thang: ${n} model văn bản dùng được`, 'ok'); rerender(); });
+    if (b.id === 'aTest') busy(b, async () => { const t0 = Date.now(); const r = await callAI('Trả lời đúng một dòng: "Kết nối thành công". Sau đó viết công thức nghiệm phương trình bậc hai bằng LaTeX trong $...$.'); rerender(); $('#aR').innerHTML = `<span class="pill ok">✓ ${((Date.now() - t0) / 1000).toFixed(1)} s</span> ` + renderMath(r.slice(0, 160)); });
+  };
+  el.onchange = async e => {
+    const x = e.target; const keys = AIK.keys(); const L = AIK.ladder();
+    if (x.dataset.kl) { const k = keys.find(k => k.id === x.dataset.kl); k.label = x.value.trim() || k.label; AIK.setKeys(keys); await saveShared(); }
+    if (x.dataset.ksh) { const k = keys.find(k => k.id === x.dataset.ksh); k.shared = x.checked; AIK.setKeys(keys); await saveShared(); toast(x.checked ? 'Giáo viên khác sẽ dùng được khoá này (sau khi đăng nhập lại)' : 'Đã thôi dùng chung khoá này', 'ok'); }
+    if (x.dataset.mon != null) { L[+x.dataset.mon].on = x.checked; AIK.setLadder(L); rerender(); }
+    if (x.id === 'oHard' || x.id === 'oPer') { lsSet('aiopt', { ...AIK.opt(), hardFlash: $('#oHard').checked, perKey: +$('#oPer').value }); toast('Đã lưu', 'ok'); }
+  };
+  async function scanModels(quiet) {
+    const gk = allKeys().filter(k => k.provider === 'gemini'); if (!gk.length) throw new Error('Cần ít nhất một khoá Gemini');
+    const found = new Set(); let lastErr = null; for (const k of gk.slice(0, 4)) { try { (await gemListModels(k.key)).forEach(m => found.add(m)); } catch (er) { lastErr = er; } }
+    if (!found.size) throw lastErr || new Error('Không lấy được danh sách model');
+    const old = AIK.ladder(); const offs = new Set(old.filter(m => m.on === false).map(m => m.id));
+    const ids = [...found].sort((a, b) => gemRank(a) - gemRank(b));
+    AIK.setLadder(ids.map(id => ({ id, on: !offs.has(id) && !/preview/.test(id) || (ids.filter(i => !/preview/.test(i)).length < 2) })));
+    return ids.length;
+  }
 };
+
 
 VIEWS.account = async el => {
   const cls = ME.classId ? await Store.get('classes', ME.classId) : null;
@@ -4609,7 +4830,7 @@ VIEWS.account = async el => {
     ${ME.role === 'admin' && Store.mode === 'local' ? `<div class="card gap"><h3>${ic('download')} Dữ liệu (chế độ dùng thử)</h3><p class="small muted">Sao lưu / khôi phục toàn bộ dữ liệu trên trình duyệt này.</p><div class="row"><button class="btn" id="bBk">${ic('download', 16)} Sao lưu (.json)</button><label class="btn">${ic('upload', 16)} Khôi phục<input type="file" id="bRs" accept=".json" class="hide"></label><button class="btn danger" id="bRst">${ic('trash', 16)} Xoá toàn bộ & tạo lại dữ liệu mẫu</button></div></div>` : ''}`;
   $('#acS').onclick = async () => { ME.name = $('#acN').value.trim() || ME.name; await Store.put('users', ME); toast('Đã lưu', 'ok'); startApp(); };
   if ($('#pwS')) $('#pwS').onclick = () => changePwModal(ME, () => go('account'));
-  const COLS = ['users', 'classes', 'bank', 'exams', 'submissions', 'progress', 'images', 'matrices', 'starts', 'hsg', 'hsgidx', 'hsgpacks', 'hsgcodes', 'series', 'outlines'];
+  const COLS = ['users', 'classes', 'bank', 'exams', 'submissions', 'progress', 'images', 'matrices', 'starts', 'hsg', 'hsgidx', 'hsgpacks', 'hsgcodes', 'series', 'outlines', 'config'];
   if ($('#bBk')) {
     $('#bBk').onclick = async () => { const d = {}; for (const c of COLS) d[c] = await Store.all(c); download(`toanthcs_backup_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(d), 'application/json'); };
     $('#bRs').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); if (!await ask('Khôi phục sẽ ghi đè toàn bộ dữ liệu hiện tại. Tiếp tục?', 'Khôi phục', true)) return; await LocalStore.clearAll(); for (const c of COLS) if (d[c] && d[c].length) await LocalStore.putMany(c, d[c]); toast('Đã khôi phục', 'ok'); location.reload(); } catch (err) { toast('Tệp không hợp lệ', 'bad'); } };
