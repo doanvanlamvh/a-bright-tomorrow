@@ -874,6 +874,7 @@ const LocalStore = {
     if (a == null) { a = lsGet('db_' + c, []); if (a.length && this.idb) { try { await IDB.req('cols', 'readwrite', st => st.put(a, c)); lsDel('db_' + c); } catch (e) {} } }
     return (this.cache[c] = a || []);
   },
+  async query(c, f, vals) { return (await this.all(c)).filter(x => vals.includes(x[f])); },
   async all(c) { if (c === 'images') return this.idb ? await IDB.req('imgs', 'readonly', st => st.getAll()) : clone(lsGet('db_images', [])); return clone(await this.load(c)); },
   async get(c, id) { if (c === 'images' && this.idb) return (await IDB.req('imgs', 'readonly', st => st.get(id))) || null; const x = (await this.load(c)).find(x => x.id === id); return x ? clone(x) : null; },
   async put(c, o) { return this.putMany(c, [o]).then(() => o); },
@@ -903,6 +904,11 @@ const PackLocal = {
 };
 const FireStore = {
   mode: 'firebase', db: null, cache: {},
+  async query(c, f, vals) { // lấy các tài liệu có trường f thuộc danh sách vals (không tải cả bảng)
+    if (!vals.length) return []; const out = [];
+    try { for (let i = 0; i < vals.length; i += 10) { const q = this.db.collection(this.col(c)); if (!q.where) throw 0; const r = await q.where(f, 'in', vals.slice(i, i + 10)).get(); r.docs.forEach(d => out.push({ ...d.data(), id: d.id })); } return out; }
+    catch (e) { return (await this._all(c)).filter(x => vals.includes(x[f])); }
+  },
   col(c) { return (APP.colPrefix || '') + c; }, // tiền tố tên bảng → không đụng dữ liệu app khác trong cùng dự án Firebase
   async all(c) {
     if (c === 'bank') { const [fire, loc] = await Promise.all([this._all('bank'), PackLocal.all()]); const m = new Map(loc.map(q => [q.id, q])); for (const q of fire) { if (q.deleted) m.delete(q.id); else m.set(q.id, q); } return [...m.values()]; }
@@ -2123,7 +2129,7 @@ function vPending() {
     <button class="btn" id="bOut">${ic('logout')} Đăng xuất</button></div></div></div>`;
   $('#bOut').onclick = logout;
 }
-async function logout() { ME = null; lsDel('session'); if (APP.firebase) await firebase.auth().signOut(); else vLogin(); }
+async function logout() { try { await actStop(); } catch (e) { } ME = null; lsDel('session'); if (APP.firebase) await firebase.auth().signOut(); else vLogin(); }
 async function boot() {
   if (APP.firebase) {
     try {
@@ -2155,14 +2161,15 @@ let ROUTE = { v: '', p: {} };
 function navItems() {
   if (ME.role === 'student') return [['home', 'Trang chủ', 'home'], ['practice', 'Lấy bài tập', 'target'], ['tests', 'Làm bài kiểm tra', 'clipboard'], ['outline', 'Đề cương ôn tập', 'book'], ['hsg', 'Toán HSG', 'trophy'], ['myresults', 'Kết quả của tôi', 'chart'], ['account', 'Tài khoản', 'user']];
   const a = [['dash', 'Tổng quan', 'home'], ['exams', 'Đề kiểm tra', 'clipboard'], ['mxprac', 'Ôn luyện & đề thi', 'grid'], ['outline', 'Đề cương ôn tập', 'book'], ['bank', 'Ngân hàng câu hỏi', 'layers'], ['classes', 'Lớp học & Học sinh', 'users'], ['practice', 'Kho bài tập', 'target'], ['hsg', 'Toán HSG', 'trophy']];
+  a.push(['activity', 'Thống kê truy cập', 'chart']);
   if (ME.role === 'admin') a.push(['users', 'Người dùng', 'shield']);
   a.push(['aisettings', 'Cài đặt AI', 'sparkles'], ['account', 'Tài khoản', 'user']);
   return a;
 }
-const TITLES = { outline: 'Đề cương ôn tập', mxprac: 'Ôn luyện: ma trận, đặc tả & đề thi', hsg: 'Toán Học sinh giỏi', home: 'Trang chủ', practice: 'Lấy bài tập', tests: 'Làm bài kiểm tra', myresults: 'Kết quả của tôi', account: 'Tài khoản', dash: 'Tổng quan', exams: 'Đề kiểm tra', examEdit: 'Soạn đề', examResults: 'Kết quả bài kiểm tra', result: 'Kết quả bài làm', bank: 'Ngân hàng câu hỏi', classes: 'Lớp học & Học sinh', users: 'Quản lý người dùng', aisettings: 'Cài đặt AI' };
+const TITLES = { activity: 'Thống kê truy cập của học sinh', outline: 'Đề cương ôn tập', mxprac: 'Ôn luyện: ma trận, đặc tả & đề thi', hsg: 'Toán Học sinh giỏi', home: 'Trang chủ', practice: 'Lấy bài tập', tests: 'Làm bài kiểm tra', myresults: 'Kết quả của tôi', account: 'Tài khoản', dash: 'Tổng quan', exams: 'Đề kiểm tra', examEdit: 'Soạn đề', examResults: 'Kết quả bài kiểm tra', result: 'Kết quả bài làm', bank: 'Ngân hàng câu hỏi', classes: 'Lớp học & Học sinh', users: 'Quản lý người dùng', aisettings: 'Cài đặt AI' };
 const NAV_PARENT = { examEdit: 'exams', examResults: 'exams', result: '' };
 function startApp() {
-  loadSharedAI(); setTimeout(confirmIdentity, 900);
+  loadSharedAI(); setTimeout(confirmIdentity, 900); actStart();
   if (ME && ME.role !== 'student') hashPw(DEF_PW).then(h => { if (ME && ME.pass === h) setTimeout(() => { const t = document.createElement('div'); t.className = 'toast bad'; t.textContent = 'Tài khoản của bạn đang dùng mật khẩu mặc định. Hãy đổi mật khẩu ngay ở mục Tài khoản để người khác không đăng nhập được.'; $('#toasts').appendChild(t); setTimeout(() => t.remove(), 9000); }, 1200); }).catch(() => { });
   root().innerHTML = `<div class="shell"><aside class="side" id="side"><div class="brand"><div class="logo">π</div><div><b>${esc(APP.name)}</b><small>${esc(APP.subtitle)}</small></div></div>
     <nav class="nav" id="nav"></nav>
@@ -2271,7 +2278,7 @@ VIEWS.practice = async (el, p) => {
   if (p.rnd) shuffle(list);
   const all = bank.filter(q => +q.grade === g && q.type === t);
   const done = all.filter(q => q.id in prog).length, ok = all.filter(q => prog[q.id] === true).length;
-  const ST = {};
+  const ST = {}; actEv('pv');
   el.innerHTML = `${head}<div class="card" style="margin-bottom:16px"><div class="row" style="justify-content:space-between"><div><h2 class="steph">${TYPE_LONG[t]} · Lớp ${g}</h2><div class="small muted">Đã làm ${done}/${all.length} câu · đúng ${ok}</div></div>
     <div class="row"><button class="btn sm" data-go="practice" data-p="${P({ ...p, rnd: !p.rnd })}">${ic('shuffle', 16)} ${p.rnd ? 'Thứ tự gốc' : 'Trộn ngẫu nhiên'}</button><button class="btn sm ${p.todo ? 'pri' : ''}" data-go="practice" data-p="${P({ ...p, todo: !p.todo })}">Chỉ câu chưa đúng</button></div></div>
     <div class="progress" style="margin-top:12px"><i style="width:${all.length ? done / all.length * 100 : 0}%"></i></div>
@@ -2301,7 +2308,7 @@ VIEWS.practice = async (el, p) => {
     const q = qmap[id]; const s = ST[id] = ST[id] || {};
     if (q.type === 'tf' && !(s.ans || []).filter(v => v != null).length) return toast('Em hãy chọn Đ/S cho các ý trước nhé');
     if (q.type === 'sa' && !String(s.ans || '').trim()) return toast('Em hãy nhập đáp số trước nhé');
-    s.checked = true; const gr = gradeOne(q, s.ans, 1);
+    s.checked = true; const gr = gradeOne(q, s.ans, 1); actEv('q'); if (gr.correct || q.type === 'es') actEv('r');
     prog[id] = q.type === 'es' ? true : !!gr.correct; rer(q);
     const noKey = q.type === 'sa' && !String(q.answer || '').trim();
     if (noKey) { prog[id] = true; toast('Câu này chưa có đáp số chuẩn – em tự đối chiếu với lời giải nhé'); }
@@ -5033,13 +5040,202 @@ VIEWS.account = async el => {
     ${ME.role === 'admin' && Store.mode === 'local' ? `<div class="card gap"><h3>${ic('download')} Dữ liệu (chế độ dùng thử)</h3><p class="small muted">Sao lưu / khôi phục toàn bộ dữ liệu trên trình duyệt này.</p><div class="row"><button class="btn" id="bBk">${ic('download', 16)} Sao lưu (.json)</button><label class="btn">${ic('upload', 16)} Khôi phục<input type="file" id="bRs" accept=".json" class="hide"></label><button class="btn danger" id="bRst">${ic('trash', 16)} Xoá toàn bộ & tạo lại dữ liệu mẫu</button></div></div>` : ''}`;
   $('#acS').onclick = async () => { ME.name = $('#acN').value.trim() || ME.name; await Store.put('users', ME); toast('Đã lưu', 'ok'); startApp(); };
   if ($('#pwS')) $('#pwS').onclick = () => changePwModal(ME, () => go('account'));
-  const COLS = ['users', 'classes', 'bank', 'exams', 'submissions', 'progress', 'images', 'matrices', 'starts', 'hsg', 'hsgidx', 'hsgpacks', 'hsgcodes', 'series', 'outlines', 'config'];
+  const COLS = ['users', 'classes', 'bank', 'exams', 'submissions', 'progress', 'images', 'matrices', 'starts', 'hsg', 'hsgidx', 'hsgpacks', 'hsgcodes', 'series', 'outlines', 'config', 'activity'];
   if ($('#bBk')) {
     $('#bBk').onclick = async () => { const d = {}; for (const c of COLS) d[c] = await Store.all(c); download(`toanthcs_backup_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(d), 'application/json'); };
     $('#bRs').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); if (!await ask('Khôi phục sẽ ghi đè toàn bộ dữ liệu hiện tại. Tiếp tục?', 'Khôi phục', true)) return; await LocalStore.clearAll(); for (const c of COLS) if (d[c] && d[c].length) await LocalStore.putMany(c, d[c]); toast('Đã khôi phục', 'ok'); location.reload(); } catch (err) { toast('Tệp không hợp lệ', 'bad'); } };
     $('#bRst').onclick = async () => { if (!await ask('Xoá TOÀN BỘ dữ liệu trên trình duyệt này và tạo lại dữ liệu mẫu?', 'Xoá hết', true)) return; await LocalStore.clearAll(); for (const c of COLS) lsDel('db_' + c); lsDel('session'); lsDel('packs'); location.reload(); };
   }
 };
+
+
+/* =====================================================================
+   THỐNG KÊ TRUY CẬP – ghi thời gian hoạt động của học sinh, giáo viên xem & xuất Excel
+   Mỗi học sinh 1 tài liệu / tháng: activity/{userId}_{YYYY-MM} = { days: { DD: {...} } }
+   ===================================================================== */
+const pad2 = n => String(n).padStart(2, '0');
+const dKey = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const dParse = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
+const fmtMin = sec => { const m = Math.round((sec || 0) / 60); if (!m) return sec ? '< 1 phút' : '0'; const h = Math.floor(m / 60); return h ? `${h} giờ ${pad2(m % 60)} phút` : `${m} phút`; };
+const hhmm = t => { const d = new Date(t); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const ACT_SEC = { bt: 'Lấy bài tập', kt: 'Kiểm tra & ôn luyện', dc: 'Đề cương', hsg: 'Toán HSG', kq: 'Xem kết quả', khac: 'Trang khác' };
+const actSection = () => document.getElementById('examLayer') ? 'kt' : ({ practice: 'bt', tests: 'kt', mxprac: 'kt', outline: 'dc', hsg: 'hsg', myresults: 'kq', result: 'kq' })[ROUTE.v] || 'khac';
+const ACT = { doc: null, dirty: false, lastIn: Date.now(), lastFlush: Date.now(), timer: null, on: false, loading: null };
+const ACT_TICK = 15; // giây
+async function actDoc() {
+  const now = new Date(); const m = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
+  if (ACT.doc && ACT.doc.month === m && ACT.doc.userId === ME?.id) return ACT.doc;
+  if (ACT.doc && ACT.dirty) await actFlush();
+  if (!ACT.loading) ACT.loading = (async () => {
+    const id = `${ME.id}_${m}`; let d = null; try { d = await Store.get('activity', id); } catch (e) { }
+    ACT.doc = d || { id, userId: ME.id, month: m, days: {} };
+    Object.assign(ACT.doc, { userName: ME.name, classId: ME.classId || '', grade: ME.grade || '' });
+    ACT.loading = null; return ACT.doc;
+  })();
+  return ACT.loading;
+}
+async function actDay() { const doc = await actDoc(); const k = pad2(new Date().getDate()); return doc.days[k] = doc.days[k] || { a: 0, s: [], sec: {}, h: {}, pv: 0, q: 0, r: 0, lg: 0 }; }
+async function actFlush() { if (!ACT.doc || !ACT.dirty) return; ACT.dirty = false; ACT.lastFlush = Date.now(); try { await Store.put('activity', ACT.doc); } catch (e) { ACT.dirty = true; } }
+async function actEv(k, v = 1) { if (!ACT.on) return; try { const d = await actDay(); d[k] = (d[k] || 0) + v; ACT.dirty = true; } catch (e) { } }
+async function actTick() {
+  if (!ACT.on || !ME) return;
+  const now = Date.now(); const inExam = !!document.getElementById('examLayer');
+  if (document.hidden || (!inExam && now - ACT.lastIn > 120000)) { if (ACT.dirty && now - ACT.lastFlush > 30000) actFlush(); return; } // không hoạt động
+  try {
+    const d = await actDay(); const sc = actSection(); const hr = new Date().getHours();
+    d.a += ACT_TICK; d.sec[sc] = (d.sec[sc] || 0) + ACT_TICK; d.h[hr] = (d.h[hr] || 0) + ACT_TICK;
+    const L = d.s[d.s.length - 1];
+    if (L && L[1] <= now && now - L[1] <= 5 * 60000) { L[1] = now; L[2] += ACT_TICK; } else d.s.push([now - ACT_TICK * 1000, now, ACT_TICK]);
+    if (d.s.length > 60) d.s.splice(0, d.s.length - 60);
+    ACT.dirty = true;
+    if (now - ACT.lastFlush > 180000) actFlush();
+  } catch (e) { }
+}
+function actStart() {
+  if (ACT.on || !ME || ME.role !== 'student') return;
+  ACT.on = true; ACT.lastIn = Date.now();
+  const bump = () => { ACT.lastIn = Date.now(); };
+  ['pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll', 'mousemove'].forEach(t => window.addEventListener(t, bump, { passive: true, capture: true }));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) actFlush(); else bump(); });
+  window.addEventListener('pagehide', () => actFlush());
+  actEv('lg'); ACT.timer = setInterval(actTick, ACT_TICK * 1000);
+}
+async function actStop() { if (!ACT.on) return; await actTick(); await actFlush(); clearInterval(ACT.timer); ACT.on = false; ACT.doc = null; }
+
+// ---------- Phía giáo viên ----------
+function actRange(p) {
+  const mode = p.mode || 'week'; const base = p.d ? dParse(p.d) : new Date(); let a, b;
+  if (mode === 'day') { a = new Date(base); b = new Date(base); }
+  else if (mode === 'week') { a = new Date(base); a.setDate(a.getDate() - ((a.getDay() + 6) % 7)); b = new Date(a); b.setDate(a.getDate() + 6); }
+  else if (mode === 'month') { a = new Date(base.getFullYear(), base.getMonth(), 1); b = new Date(base.getFullYear(), base.getMonth() + 1, 0); }
+  else { a = p.from ? dParse(p.from) : new Date(base); b = p.to ? dParse(p.to) : new Date(base); if (b < a) [a, b] = [b, a]; const mx = new Date(a); mx.setDate(a.getDate() + 92); if (b > mx) b = mx; }
+  const days = []; for (const d = new Date(a); d <= b; d.setDate(d.getDate() + 1)) days.push(dKey(d));
+  const f = x => x.toLocaleDateString('vi-VN');
+  const label = mode === 'day' ? `Ngày ${f(a)}` : mode === 'week' ? `Tuần ${f(a)} – ${f(b)}` : mode === 'month' ? `Tháng ${a.getMonth() + 1}/${a.getFullYear()}` : `Từ ${f(a)} đến ${f(b)}`;
+  return { mode, a, b, days, label, months: [...new Set(days.map(x => x.slice(0, 7)))] };
+}
+function actShift(p, dir) {
+  const R = actRange(p); const d = new Date(R.a);
+  if (R.mode === 'day') d.setDate(d.getDate() + dir); else if (R.mode === 'week') d.setDate(d.getDate() + 7 * dir); else if (R.mode === 'month') d.setMonth(d.getMonth() + dir);
+  else { const n = R.days.length; const f = new Date(R.a); f.setDate(f.getDate() + n * dir); const t = new Date(R.b); t.setDate(t.getDate() + n * dir); return { ...p, from: dKey(f), to: dKey(t) }; }
+  return { ...p, d: dKey(d) };
+}
+async function actCollect(R, clsIds) {
+  const [users, classes, subsAll] = await Promise.all([Store.all('users'), Store.all('classes'), Store.all('submissions')]);
+  const stu = users.filter(u => u.role === 'student' && u.approved && clsIds.includes(u.classId));
+  const ids = new Set(stu.map(u => u.id)); const inR = new Set(R.days);
+  const docs = (await Store.query('activity', 'month', R.months)).filter(x => ids.has(x.userId));
+  const t0 = R.a.getTime(), t1 = new Date(R.b.getFullYear(), R.b.getMonth(), R.b.getDate() + 1).getTime();
+  const cname = id => classes.find(c => c.id === id)?.name || '';
+  const lastName = n => String(n || '').trim().split(/\s+/).pop();
+  const rows = stu.map(u => ({ u, cls: cname(u.classId), days: {}, a: 0, ses: 0, lg: 0, pv: 0, q: 0, r: 0, sec: {}, h: {}, sessions: [], first: 0, last: 0, ex: 0, exT: 0, exSc: [] }));
+  const byId = Object.fromEntries(rows.map(r => [r.u.id, r]));
+  for (const doc of docs) {
+    const r = byId[doc.userId]; if (!r) continue;
+    for (const [dd, v] of Object.entries(doc.days || {})) {
+      const k = `${doc.month}-${dd}`; if (!inR.has(k)) continue;
+      r.days[k] = (r.days[k] || 0) + (v.a || 0); r.a += v.a || 0; r.ses += (v.s || []).length; r.lg += v.lg || 0; r.pv += v.pv || 0; r.q += v.q || 0; r.r += v.r || 0;
+      for (const [s, x] of Object.entries(v.sec || {})) r.sec[s] = (r.sec[s] || 0) + x;
+      for (const [s, x] of Object.entries(v.h || {})) r.h[s] = (r.h[s] || 0) + x;
+      (v.s || []).forEach(s => { r.sessions.push({ day: k, s: s[0], e: s[1], sec: s[2] }); if (!r.first || s[0] < r.first) r.first = s[0]; if (s[1] > r.last) r.last = s[1]; });
+    }
+  }
+  for (const s of subsAll) { const r = byId[s.userId]; if (!r || !(s.submittedAt >= t0 && s.submittedAt < t1)) continue; r.ex++; r.exT += Math.max(0, (s.submittedAt - s.startedAt) / 1000); if (!s.pending && s.outOf) r.exSc.push(s.score / s.outOf * 10); if (!r.last || s.submittedAt > r.last) r.last = Math.max(r.last, s.submittedAt); }
+  rows.forEach(r => { r.nDays = Object.values(r.days).filter(x => x > 0).length; r.avg = r.exSc.length ? r.exSc.reduce((a, b) => a + b, 0) / r.exSc.length : null; r.sessions.sort((a, b) => a.s - b.s); });
+  rows.sort((a, b) => a.cls.localeCompare(b.cls, 'vi') || lastName(a.u.name).localeCompare(lastName(b.u.name), 'vi') || a.u.name.localeCompare(b.u.name, 'vi'));
+  return { rows, classes };
+}
+VIEWS.activity = async (el, p) => {
+  const cls = await myClasses();
+  if (!cls.length) { el.innerHTML = emptyBox('chart', 'Chưa có lớp nào', 'Thống kê truy cập hiển thị học sinh trong các lớp thầy cô phụ trách. Hãy tạo lớp và thêm học sinh trước.'); return; }
+  const R = actRange(p); const cid = p.cls || ''; const clsIds = cid ? [cid] : cls.map(c => c.id);
+  const { rows } = await actCollect(R, clsIds);
+  const sortK = p.sort || 'name'; const view = [...rows];
+  if (sortK === 'time') view.sort((a, b) => b.a - a.a); else if (sortK === 'low') view.sort((a, b) => a.a - b.a); else if (sortK === 'q') view.sort((a, b) => b.q - a.q);
+  const act = rows.filter(r => r.a > 0 || r.ex > 0); const tot = rows.reduce((t, r) => t + r.a, 0);
+  const perDay = R.days.map(k => ({ k, sec: rows.reduce((t, r) => t + (r.days[k] || 0), 0), n: rows.filter(r => (r.days[k] || 0) > 0).length }));
+  const mxD = Math.max(1, ...perDay.map(x => x.sec));
+  const hours = Array.from({ length: 24 }, (_, h) => rows.reduce((t, r) => t + (r.h[h] || 0), 0)); const mxH = Math.max(1, ...hours);
+  const secT = Object.keys(ACT_SEC).map(k => [k, rows.reduce((t, r) => t + (r.sec[k] || 0), 0)]).filter(x => x[1] > 0);
+  const modeBtn = (m, l) => `<button class="${R.mode === m ? 'on' : ''}" data-go="activity" data-p="${P({ ...p, mode: m })}">${l}</button>`;
+  const dayLbl = k => { const d = dParse(k); return R.days.length <= 7 ? ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][d.getDay()] + ' ' + d.getDate() : String(d.getDate()); };
+  el.innerHTML = `<div class="pagebar"><div class="tabs">${modeBtn('day', 'Ngày')}${modeBtn('week', 'Tuần')}${modeBtn('month', 'Tháng')}${modeBtn('custom', 'Khoảng tuỳ chọn')}</div>
+    <button class="btn sm" data-go="activity" data-p="${P(actShift(p.mode ? p : { ...p, mode: R.mode }, -1))}">${ic('left', 15)}</button>
+    ${R.mode === 'month' ? `<input type="month" class="inp" id="aM" style="width:auto" value="${dKey(R.a).slice(0, 7)}">` : R.mode === 'custom' ? `<input type="date" class="inp" id="aF" style="width:auto" value="${dKey(R.a)}"><span class="small">đến</span><input type="date" class="inp" id="aT" style="width:auto" value="${dKey(R.b)}">` : `<input type="date" class="inp" id="aD" style="width:auto" value="${dKey(R.a)}">`}
+    <button class="btn sm" data-go="activity" data-p="${P(actShift(p.mode ? p : { ...p, mode: R.mode }, 1))}">${ic('left', 15).replace('<svg', '<svg style="transform:rotate(180deg)"')}</button>
+    <select class="inp" id="aC" style="width:auto"><option value="">Tất cả lớp của tôi</option>${cls.map(c => `<option value="${c.id}" ${c.id === cid ? 'selected' : ''}>Lớp ${esc(c.name)}</option>`).join('')}</select>
+    <span class="sp"></span><button class="btn pri" id="aX">${ic('download', 16)} Xuất Excel</button></div>
+  <h2 style="margin:4px 0 12px;font-size:19px">${ic('chart')} ${esc(R.label)}${cid ? ` · Lớp ${esc(cls.find(c => c.id === cid)?.name || '')}` : ''}</h2>
+  <div class="stats" style="margin-top:0"><div class="stat"><div class="k">Học sinh có truy cập</div><div class="v">${act.length}<small> / ${rows.length}</small></div></div><div class="stat"><div class="k">Tổng thời gian học</div><div class="v" style="font-size:22px">${fmtMin(tot)}</div></div><div class="stat"><div class="k">Trung bình mỗi em (đã vào)</div><div class="v" style="font-size:22px">${act.length ? fmtMin(tot / act.length) : '—'}</div></div><div class="stat"><div class="k">Câu bài tập đã làm / đúng</div><div class="v">${rows.reduce((t, r) => t + r.q, 0)}<small> / ${rows.reduce((t, r) => t + r.r, 0)}</small></div></div></div>
+  <div class="grid2 gap">${R.days.length > 1 ? `<div class="card"><h3>${ic('chart')} Thời gian học theo ngày</h3><div class="hist" style="gap:${R.days.length > 20 ? 2 : 6}px">${perDay.map(x => `<div title="${dParse(x.k).toLocaleDateString('vi-VN')}: ${fmtMin(x.sec)} · ${x.n} học sinh"><em>${x.n || ''}</em><i style="height:${x.sec / mxD * 100}%"></i>${dayLbl(x.k)}</div>`).join('')}</div><div class="small muted">Cột: tổng thời gian · số phía trên: số học sinh vào học</div></div>` : `<div class="card"><h3>${ic('target')} Thời gian theo mục</h3>${secT.length ? secT.map(([k, v]) => `<div class="ibar"><span style="width:150px" class="small"><b>${ACT_SEC[k]}</b></span><div class="bar"><i style="width:${v / Math.max(...secT.map(x => x[1])) * 100}%;background:var(--pri)"></i></div><span style="width:90px;text-align:right" class="small">${fmtMin(v)}</span></div>`).join('') : '<p class="muted small">Chưa có dữ liệu</p>'}</div>`}
+  <div class="card"><h3>${ic('clock')} Khung giờ học sinh truy cập</h3><div class="hist" style="gap:2px;height:130px">${hours.map((v, h) => `<div title="${h}h–${h + 1}h: ${fmtMin(v)}"><i style="height:${v / mxH * 100}%;${v ? '' : 'opacity:.25'}"></i>${h % 3 === 0 ? h + 'h' : '&nbsp;'}</div>`).join('')}</div></div></div>
+  <div class="card gap" style="padding:0"><div class="row" style="padding:12px 16px"><b>Chi tiết từng học sinh</b><span class="sp"></span><label class="small">Sắp xếp <select class="inp" id="aS" style="width:auto;display:inline-block;padding:4px 8px">${[['name', 'Theo lớp, tên'], ['time', 'Học nhiều nhất'], ['low', 'Học ít nhất'], ['q', 'Làm nhiều câu nhất']].map(([k, l]) => `<option value="${k}" ${k === sortK ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+  <div class="tblwrap" style="border:0"><table class="tbl"><thead><tr><th>#</th><th>Học sinh</th><th>Lớp</th><th>Số ngày vào</th><th>Lượt đăng nhập</th><th>Tổng thời gian</th><th>Lấy bài tập</th><th>TG làm bài tập</th><th>Câu BT làm / đúng</th><th>Bài KT nộp</th><th>Điểm TB KT</th><th>Lần gần nhất</th><th></th></tr></thead><tbody>
+  ${view.map((r, i) => `<tr ${r.a || r.ex ? '' : 'style="background:#fffaf3"'}><td>${i + 1}</td><td style="white-space:nowrap"><b>${esc(r.u.name)}</b></td><td>${esc(r.cls)}</td><td>${r.nDays}${R.days.length > 1 ? `<span class="muted small">/${R.days.length}</span>` : ''}</td><td>${r.lg}</td><td>${r.a ? `<b>${fmtMin(r.a)}</b>` : r.ex ? '—' : '<span class="pill warn">Chưa truy cập</span>'}</td><td>${r.pv}</td><td>${fmtMin(r.sec.bt || 0)}</td><td>${r.q} / <span style="color:var(--ok);font-weight:700">${r.r}</span></td><td>${r.ex}</td><td>${r.avg == null ? '—' : fmtNum(Math.round(r.avg * 100) / 100)}</td><td class="small">${r.last ? new Date(r.last).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '—'}</td><td>${r.sessions.length ? `<button class="btn sm" data-au="${r.u.id}">Chi tiết</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="13" class="center muted" style="padding:24px">Lớp chưa có học sinh</td></tr>'}</tbody></table></div></div>
+  <p class="small muted">Thời gian chỉ tính khi học sinh <b>thực sự hoạt động</b> trên web (trang đang mở trước mặt và có thao tác trong 2 phút gần nhất; khi đang làm bài kiểm tra luôn được tính). Mỗi <b>phiên</b> là một lần học liên tục, nghỉ quá 5 phút tính phiên mới. Dữ liệu bắt đầu ghi từ khi cập nhật phiên bản này.</p>`;
+  const nav = q => go('activity', { ...p, ...q });
+  $('#aC').onchange = e => nav({ cls: e.target.value });
+  $('#aS').onchange = e => nav({ sort: e.target.value });
+  if ($('#aD')) $('#aD').onchange = e => e.target.value && nav({ mode: R.mode, d: e.target.value });
+  if ($('#aM')) $('#aM').onchange = e => e.target.value && nav({ mode: 'month', d: e.target.value + '-01' });
+  if ($('#aF')) { const f = () => nav({ mode: 'custom', from: $('#aF').value, to: $('#aT').value }); $('#aF').onchange = f; $('#aT').onchange = f; }
+  el.querySelectorAll('[data-au]').forEach(b => b.onclick = () => { const r = rows.find(x => x.u.id === b.dataset.au); const byD = {}; r.sessions.forEach(s => (byD[s.day] = byD[s.day] || []).push(s));
+    modal(`<h3>${ic('clock', 20)} ${esc(r.u.name)} – ${esc(r.cls)}</h3><p class="small muted">${esc(R.label)} · ${r.nDays} ngày · ${fmtMin(r.a)} · ${r.sessions.length} phiên</p><div class="small" style="margin-bottom:8px">${Object.keys(ACT_SEC).filter(k => r.sec[k]).map(k => `<span class="pill" style="margin:2px">${ACT_SEC[k]}: ${fmtMin(r.sec[k])}</span>`).join('')}</div>
+      <div class="tblwrap" style="max-height:55vh;overflow:auto"><table class="tbl"><thead><tr><th>Ngày</th><th>Các phiên truy cập</th><th>Tổng</th></tr></thead><tbody>${Object.entries(byD).sort().reverse().map(([k, L]) => `<tr><td style="white-space:nowrap">${dParse(k).toLocaleDateString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit' })}</td><td class="small">${L.map(s => `${hhmm(s.s)}–${hhmm(s.e)} <span class="muted">(${fmtMin(s.sec)})</span>`).join(' · ')}</td><td><b>${fmtMin(r.days[k] || 0)}</b></td></tr>`).join('')}</tbody></table></div><div class="mact"><button class="btn pri" data-close>Đóng</button></div>`, { wide: true });
+  });
+  $('#aX').onclick = e => busy(e.currentTarget, () => actExport(R, rows, cid ? 'Lớp ' + (cls.find(c => c.id === cid)?.name || '') : 'Tất cả lớp: ' + cls.map(c => c.name).join(', ')));
+};
+async function actExport(R, rows, scope) {
+  const EJ = await excelLib(); const wb = new EJ.Workbook(); wb.creator = 'Toán THCS Online'; wb.created = new Date();
+  const C = { head: 'FF1E3A8A', headTx: 'FFFFFFFF', zebra: 'FFF8FAFF', warn: 'FFFFF4E5', g1: 'FFE3F4EA', g2: 'FFB9E4C9', g3: 'FF7ACB98' };
+  const bd = { style: 'thin', color: { argb: 'FFCBD5E1' } }; const border = { top: bd, left: bd, bottom: bd, right: bd };
+  const fill = c => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: c } });
+  const sheet = (name, title, heads, widths, freeze = 2) => {
+    const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', xSplit: freeze, ySplit: 5 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
+    const n = heads.length;
+    ws.mergeCells(1, 1, 1, n); Object.assign(ws.getCell(1, 1), { value: title }); ws.getCell(1, 1).font = { bold: true, size: 15, color: { argb: C.head } }; ws.getCell(1, 1).alignment = { horizontal: 'center' };
+    ws.mergeCells(2, 1, 2, n); ws.getCell(2, 1).value = `${R.label} · ${scope}`; ws.getCell(2, 1).font = { size: 11, color: { argb: 'FF475569' } }; ws.getCell(2, 1).alignment = { horizontal: 'center' };
+    ws.mergeCells(3, 1, 3, n); ws.getCell(3, 1).value = `Xuất lúc ${new Date().toLocaleString('vi-VN')} – Giáo viên: ${ME.name}`; ws.getCell(3, 1).font = { size: 9.5, color: { argb: 'FF94A3B8' } }; ws.getCell(3, 1).alignment = { horizontal: 'center' };
+    const hr = ws.getRow(5); heads.forEach((h, i) => { const c = hr.getCell(i + 1); c.value = h; c.font = { bold: true, color: { argb: C.headTx }, size: 10.5 }; c.fill = fill(C.head); c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; c.border = border; }); hr.height = 34;
+    widths.forEach((w, i) => ws.getColumn(i + 1).width = w);
+    ws.autoFilter = { from: { row: 5, column: 1 }, to: { row: 5, column: n } };
+    return ws;
+  };
+  const put = (ws, r, vals, i, opt = {}) => { const row = ws.getRow(r); vals.forEach((v, k) => { const c = row.getCell(k + 1); c.value = v; c.border = border; c.alignment = { vertical: 'middle', horizontal: k >= (opt.left ?? 3) ? 'center' : 'left', wrapText: !!opt.wrap }; if (opt.fill) c.fill = fill(opt.fill); else if (i % 2) c.fill = fill(C.zebra); }); return row; };
+  const mins = s => Math.round((s || 0) / 60 * 10) / 10;
+  // 1. Tổng hợp
+  const H1 = ['STT', 'Họ và tên', 'Lớp', 'Số ngày truy cập', 'Lượt đăng nhập', 'Số phiên', 'Tổng thời gian (phút)', 'Lấy bài tập (lượt)', 'TG làm bài tập (phút)', 'Câu BT đã làm', 'Câu BT đúng', 'Tỉ lệ đúng', 'TG kiểm tra & ôn luyện (phút)', 'Bài KT đã nộp', 'Điểm TB KT', 'TG đề cương (phút)', 'TG Toán HSG (phút)', 'Truy cập đầu tiên', 'Truy cập gần nhất', 'Ghi chú'];
+  const w1 = sheet('Tổng hợp', 'THỐNG KÊ TRUY CẬP CỦA HỌC SINH', H1, [5, 26, 8, 10, 10, 8, 12, 11, 12, 10, 10, 9, 13, 10, 9, 11, 11, 17, 17, 22]);
+  rows.forEach((r, i) => { const none = !r.a && !r.ex; put(w1, 6 + i, [i + 1, r.u.name, r.cls, r.nDays, r.lg, r.ses, mins(r.a), r.pv, mins(r.sec.bt), r.q, r.r, r.q ? Math.round(r.r / r.q * 1000) / 10 + '%' : '', mins(r.sec.kt), r.ex, r.avg == null ? '' : Math.round(r.avg * 100) / 100, mins(r.sec.dc), mins(r.sec.hsg), r.first ? new Date(r.first).toLocaleString('vi-VN') : '', r.last ? new Date(r.last).toLocaleString('vi-VN') : '', none ? 'Chưa truy cập' : ''], i, none ? { fill: C.warn } : {}); });
+  const tr = 6 + rows.length; const sum = k => rows.reduce((t, r) => t + (typeof k === 'function' ? k(r) : r[k]), 0);
+  const tRow = put(w1, tr, ['', 'TỔNG CỘNG', '', '', sum('lg'), sum('ses'), mins(sum('a')), sum('pv'), mins(sum(r => r.sec.bt || 0)), sum('q'), sum('r'), '', mins(sum(r => r.sec.kt || 0)), sum('ex'), '', mins(sum(r => r.sec.dc || 0)), mins(sum(r => r.sec.hsg || 0)), '', '', `${rows.filter(r => r.a || r.ex).length}/${rows.length} HS có truy cập`], 0, { fill: 'FFE8EEFF' }); tRow.font = { bold: true };
+  // 2. Theo ngày (phút)
+  const dl = R.days.map(k => { const d = dParse(k); return `${['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][d.getDay()]}\n${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}`; });
+  const w2 = sheet('Theo ngày', 'THỜI GIAN HỌC THEO NGÀY (PHÚT)', ['STT', 'Họ và tên', 'Lớp', ...dl, 'Tổng', 'Số ngày'], [5, 26, 8, ...R.days.map(() => 6.5), 9, 8]);
+  rows.forEach((r, i) => { const row = put(w2, 6 + i, [i + 1, r.u.name, r.cls, ...R.days.map(k => r.days[k] ? Math.round(r.days[k] / 60) || '<1' : ''), mins(r.a), r.nDays], i); R.days.forEach((k, j) => { const v = (r.days[k] || 0) / 60; if (v > 0) row.getCell(4 + j).fill = fill(v >= 45 ? C.g3 : v >= 15 ? C.g2 : C.g1); }); });
+  put(w2, 6 + rows.length, ['', 'Số HS vào học', '', ...R.days.map(k => rows.filter(r => r.days[k] > 0).length), rows.filter(r => r.a).length, ''], 0, { fill: 'FFE8EEFF' }).font = { bold: true };
+  put(w2, 7 + rows.length, ['', 'Tổng phút', '', ...R.days.map(k => Math.round(rows.reduce((t, r) => t + (r.days[k] || 0), 0) / 60)), mins(sum('a')), ''], 0, { fill: 'FFE8EEFF' }).font = { bold: true };
+  // 3. Theo tuần (khi xem tháng / khoảng dài)
+  if (R.days.length > 7) {
+    const wk = []; R.days.forEach(k => { const d = dParse(k); const m = new Date(d); m.setDate(d.getDate() - ((d.getDay() + 6) % 7)); const key = dKey(m); let w = wk.find(x => x.key === key); if (!w) wk.push(w = { key, days: [] }); w.days.push(k); });
+    const wl = wk.map((w, i) => `Tuần ${i + 1}\n${dParse(w.days[0]).getDate()}/${dParse(w.days[0]).getMonth() + 1}–${dParse(w.days[w.days.length - 1]).getDate()}/${dParse(w.days[w.days.length - 1]).getMonth() + 1}`);
+    const w3 = sheet('Theo tuần', 'THỜI GIAN HỌC THEO TUẦN (PHÚT)', ['STT', 'Họ và tên', 'Lớp', ...wl, 'Tổng'], [5, 26, 8, ...wk.map(() => 12), 10]);
+    rows.forEach((r, i) => put(w3, 6 + i, [i + 1, r.u.name, r.cls, ...wk.map(w => Math.round(w.days.reduce((t, k) => t + (r.days[k] || 0), 0) / 60)), mins(r.a)], i));
+  }
+  // 4. Chi tiết phiên
+  const w4 = sheet('Chi tiết phiên', 'CHI TIẾT CÁC PHIÊN TRUY CẬP', ['STT', 'Họ và tên', 'Lớp', 'Ngày', 'Bắt đầu', 'Kết thúc', 'Thời lượng (phút)'], [5, 26, 8, 14, 10, 10, 12]);
+  let n = 0; rows.forEach(r => r.sessions.forEach(s => { put(w4, 6 + n, [n + 1, r.u.name, r.cls, dParse(s.day).toLocaleDateString('vi-VN'), hhmm(s.s), hhmm(s.e), mins(s.sec)], n); n++; }));
+  // 5. Khung giờ
+  const w5 = sheet('Khung giờ', 'THỜI GIAN HỌC THEO KHUNG GIỜ TRONG NGÀY', ['Khung giờ', 'Tổng phút', 'Số học sinh'], [14, 12, 12], 1);
+  for (let h = 0; h < 24; h++) put(w5, 6 + h, [`${pad2(h)}:00 – ${pad2(h + 1)}:00`, mins(rows.reduce((t, r) => t + (r.h[h] || 0), 0)), rows.filter(r => r.h[h] > 0).length], h, { left: 1 });
+  // 6. Chưa truy cập
+  const none = rows.filter(r => !r.a && !r.ex);
+  const w6 = sheet('Chưa truy cập', 'HỌC SINH CHƯA TRUY CẬP TRONG KỲ', ['STT', 'Họ và tên', 'Lớp', 'Tên đăng nhập'], [5, 26, 8, 20]);
+  none.forEach((r, i) => put(w6, 6 + i, [i + 1, r.u.name, r.cls, r.u.username || r.u.email || ''], i));
+  const buf = await wb.xlsx.writeBuffer();
+  download(`Thong_ke_truy_cap_${R.mode === 'month' ? dKey(R.a).slice(0, 7) : dKey(R.a) + (R.days.length > 1 ? '_den_' + dKey(R.b) : '')}.xlsx`, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  toast('Đã xuất file Excel', 'ok');
+}
 
 boot();
 </script>
