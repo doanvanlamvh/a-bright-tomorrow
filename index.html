@@ -258,6 +258,7 @@ label.dis{opacity:.55;pointer-events:none}
 .ai-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:start}.aikt td{vertical-align:middle}.aikt tr.off{opacity:.5}.inp.sm{padding:5px 8px;font-size:13px}
 .ladder{display:flex;flex-direction:column;gap:4px}.lrow{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:5px 8px;font-size:13px;background:#fff}.lrow.off{opacity:.45}.lrow b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lrow .lno{width:20px;height:20px;border-radius:50%;background:var(--pri-soft);color:var(--pri);font-weight:700;font-size:11px;display:grid;place-items:center}.lrow .btn{padding:2px 7px}
 @media(max-width:1000px){.ai-grid{grid-template-columns:1fr}}
+tr.duprow td{background:#fffbeb}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.kpis>div{background:var(--bg);border-radius:12px;padding:10px 14px}.kpis span{display:block;font-size:12px;color:var(--muted)}.kpis b{font-size:22px}
 .srci{display:block;padding:4px 2px;font-size:13.5px;cursor:pointer}.srci:hover{background:var(--bg)}
 .clamp{max-height:3.2em;overflow:hidden}.clamp .qimg{display:none}
@@ -367,6 +368,9 @@ label.dis{opacity:.55;pointer-events:none}
 .ibar{display:flex;align-items:center;gap:10px;font-size:13px;padding:4px 0}
 .ibar .bar{flex:1;height:8px;background:#eceff6;border-radius:9px;overflow:hidden}.ibar .bar i{display:block;height:100%}
 /* Modal & toast */
+.fsgate{position:absolute;inset:0;z-index:250;background:rgba(11,21,64,.92);display:grid;place-items:center;padding:20px}.fsgate .card{max-width:460px;text-align:center}
+#examLayer.nocopy main,#examLayer.nocopy .sheet-pane{-webkit-user-select:none;user-select:none}@media print{#examLayer.nocopy{display:none!important}}
+.guardbox{background:#fff7f5;border:1px solid #fbd5cc;border-radius:12px;padding:10px 14px;margin-top:12px}.guardlog{font-size:13px;margin:6px 0 0;padding-left:18px}.guardlog li{margin:2px 0}
 .mbg{position:fixed;inset:0;background:rgba(11,21,64,.45);backdrop-filter:blur(3px);display:grid;place-items:center;z-index:300;padding:20px;animation:fi .15s}
 .modal{background:#fff;border-radius:18px;max-width:640px;width:100%;max-height:92vh;overflow:auto;padding:24px;box-shadow:0 30px 80px -20px rgba(0,0,0,.4)}
 .modal.wide{max-width:980px}
@@ -814,7 +818,15 @@ function qWarnings(q) {
 /* =====================================================================
    5. CHẤM ĐIỂM
    ===================================================================== */
-const DEF_SET = { duration: 45, start: '', end: '', attempts: 1, shuffleQ: false, shuffleOpt: false, instant: false, showScore: true, showWrong: true, showAnswer: true, showExplain: true, release: 'now', lateMin: 15, tfMode: 'ladder', scale10: true, pts: { mc: 0.25, tf: 1, sa: 0.5, es: 1 } };
+const DEF_SET = { duration: 45, start: '', end: '', attempts: 1, shuffleQ: false, shuffleOpt: false, instant: false, showScore: true, showWrong: true, showAnswer: true, showExplain: true, release: 'now', lateMin: 15, tfMode: 'ladder', scale10: true, pts: { mc: 0.25, tf: 1, sa: 0.5, es: 1 }, maxLeave: 0, oneSession: false, fullscreen: false, noCopy: false };
+// Giám sát chống gian lận khi làm bài: maxLeave = số lần rời trang được phép (vượt quá → tự nộp; 0 = chỉ ghi nhận)
+const GUARD = { off: { maxLeave: 0, oneSession: false, fullscreen: false, noCopy: false }, std: { maxLeave: 3, oneSession: true, fullscreen: false, noCopy: false }, strict: { maxLeave: 1, oneSession: true, fullscreen: true, noCopy: true } };
+const GUARD_NAME = { off: 'Không giám sát (chỉ ghi nhận rời trang)', std: 'Chuẩn – rời trang quá 3 lần hoặc mở ở 2 nơi → tự nộp bài', strict: 'Nghiêm ngặt – rời trang lần 2 → tự nộp · bắt buộc toàn màn hình · chặn sao chép', custom: 'Tuỳ chỉnh (sửa trong “Sửa đề”)' };
+const guardOf = S => Object.keys(GUARD).find(k => Object.entries(GUARD[k]).every(([a, v]) => (S?.[a] ?? DEF_SET[a]) === v)) || 'custom';
+const guardSel = (id, S, def) => { const cur = S ? guardOf(S) : def; return `<select id="${id}" class="inp" style="display:inline-block;width:auto;padding:4px 8px">${Object.keys(GUARD_NAME).filter(k => k !== 'custom' || cur === 'custom').map(k => `<option value="${k}" ${k === cur ? 'selected' : ''}>${GUARD_NAME[k]}</option>`).join('')}</select>`; };
+const END_REASON = { time: 'Hết giờ – tự nộp', leave: 'Rời trang quá số lần cho phép – tự nộp', multi: 'Mở bài ở tab / trình duyệt / thiết bị khác – tự kết thúc', teacher: 'Giáo viên kết thúc bài' };
+const guardLogText = s => (s.log || []).filter(e => LOG_NAME[e.k]).map(e => `${new Date(e.t).toLocaleTimeString('vi-VN')} ${LOG_NAME[e.k]}${e.d != null ? ' (' + e.d + ' giây)' : ''}`).join('\n');
+const LOG_NAME = { tab: 'Chuyển tab / thu nhỏ / mở ứng dụng khác', blur: 'Chuyển sang cửa sổ khác', fs: 'Thoát toàn màn hình', reenter: 'Thoát ra rồi vào lại bài', multi: 'Mở bài ở nơi khác', move: 'Chuyển sang thiết bị / tab khác', copy: 'Cố sao chép / chuột phải' };
 const TF_LADDER = [0, 0.1, 0.25, 0.5, 1]; // 1 ý đúng: 0,1 · 2 ý: 0,25 · 3 ý: 0,5 · 4 ý: 1 (tỉ lệ theo điểm câu)
 function normAns(s) { return String(s ?? '').trim().replace(/\$/g, '').replace(/\\[dt]?frac\{([^{}]+)\}\{([^{}]+)\}/g, '$1/$2').replace(/\\left|\\right|\\,|\{,\}/g, m => m === '{,}' ? ',' : '').replace(/\s+/g, '').replace(/,/g, '.').replace(/\.$/, '').toLowerCase(); }
 function numVal(s) { s = normAns(s); let m = s.match(/^(-?\d*\.?\d+)\/(-?\d*\.?\d+)$/); if (m) return +m[1] / +m[2]; m = s.match(/^-\((\d*\.?\d+)\/(\d*\.?\d+)\)$/); if (m) return -m[1] / m[2]; if (/^[-+]?\d*\.?\d+$/.test(s)) return +s; return null; }
@@ -2150,7 +2162,7 @@ function navItems() {
 const TITLES = { outline: 'Đề cương ôn tập', mxprac: 'Ôn luyện: ma trận, đặc tả & đề thi', hsg: 'Toán Học sinh giỏi', home: 'Trang chủ', practice: 'Lấy bài tập', tests: 'Làm bài kiểm tra', myresults: 'Kết quả của tôi', account: 'Tài khoản', dash: 'Tổng quan', exams: 'Đề kiểm tra', examEdit: 'Soạn đề', examResults: 'Kết quả bài kiểm tra', result: 'Kết quả bài làm', bank: 'Ngân hàng câu hỏi', classes: 'Lớp học & Học sinh', users: 'Quản lý người dùng', aisettings: 'Cài đặt AI' };
 const NAV_PARENT = { examEdit: 'exams', examResults: 'exams', result: '' };
 function startApp() {
-  loadSharedAI();
+  loadSharedAI(); setTimeout(confirmIdentity, 900);
   if (ME && ME.role !== 'student') hashPw(DEF_PW).then(h => { if (ME && ME.pass === h) setTimeout(() => { const t = document.createElement('div'); t.className = 'toast bad'; t.textContent = 'Tài khoản của bạn đang dùng mật khẩu mặc định. Hãy đổi mật khẩu ngay ở mục Tài khoản để người khác không đăng nhập được.'; $('#toasts').appendChild(t); setTimeout(() => t.remove(), 9000); }, 1200); }).catch(() => { });
   root().innerHTML = `<div class="shell"><aside class="side" id="side"><div class="brand"><div class="logo">π</div><div><b>${esc(APP.name)}</b><small>${esc(APP.subtitle)}</small></div></div>
     <nav class="nav" id="nav"></nav>
@@ -2304,7 +2316,7 @@ VIEWS.practice = async (el, p) => {
 };
 
 let MY_STARTS = new Set(); // các đề học sinh đang làm dở (ghi trên máy chủ)
-async function loadMyStarts(exams) { MY_STARTS = new Set(); if (!ME || ME.role !== 'student') return; const r = await Promise.all(exams.map(e => Store.get('starts', `${e.id}_${ME.id}`).catch(() => null))); r.forEach(x => x && MY_STARTS.add(x.examId)); }
+async function loadMyStarts(exams) { MY_STARTS = new Set(); if (!ME || ME.role !== 'student') return; const r = await Promise.all(exams.map(e => Store.get('starts', `${e.id}_${ME.id}`).catch(() => null))); r.forEach(x => x && !x.ended && MY_STARTS.add(x.examId)); }
 function examRow(e, subs) {
   const w = examWindow(e); const mySubs = subs.filter(s => s.examId === e.id); const S = e.settings;
   const left = S.attempts > 0 ? S.attempts - mySubs.length : Infinity;
@@ -2375,10 +2387,26 @@ const DEF_PW = '123456';
 async function xlsxLib() { await loadScript(XLSX_URL); return window.XLSX; }
 function pwInput(id, ph = '', val = '') { return `<div class="pwwrap"><input id="${id}" type="password" class="inp" placeholder="${esc(ph)}" value="${esc(val)}" autocomplete="new-password"><button type="button" class="eye" data-eye="${id}" tabindex="-1" title="Hiện / ẩn mật khẩu">${ic('eye', 17)}</button></div>`; }
 document.addEventListener('click', e => { const b = e.target.closest('[data-eye]'); if (!b) return; const i = document.getElementById(b.dataset.eye); if (i) { i.type = i.type === 'password' ? 'text' : 'password'; b.classList.toggle('on', i.type === 'text'); } });
-function genUsername(name, suffix, taken) {
+const nkey = n => noAcc(String(n || '')).toLowerCase().replace(/\s+/g, ' ').trim();
+// Ngày sinh: nhận 12/3/2012, 12-03-2012, 2012-03-12, số ngày Excel → "dd/mm/yyyy"
+function normDob(v) {
+  v = String(v ?? '').trim(); if (!v) return ''; let d, m, y;
+  if (/^\d{5}$/.test(v)) { const t = new Date(Math.round((+v - 25569) * 864e5)); return `${String(t.getUTCDate()).padStart(2, '0')}/${String(t.getUTCMonth() + 1).padStart(2, '0')}/${t.getUTCFullYear()}`; }
+  let r = v.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/); if (r) [, y, m, d] = r; else { r = v.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/); if (!r) return v; [, d, m, y] = r; if (y.length === 2) y = (+y > 50 ? '19' : '20') + y; }
+  return `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
+}
+// Đánh dấu học sinh trùng họ tên trong cùng lớp (để hiện cảnh báo + xác nhận khi đăng nhập)
+async function markDupNames(classId) {
+  const st = (await Store.all('users')).filter(u => u.role === 'student' && u.classId === classId); const cnt = {};
+  st.forEach(u => cnt[nkey(u.name)] = (cnt[nkey(u.name)] || 0) + 1);
+  for (const u of st) { const d = cnt[nkey(u.name)] > 1; if (!!u.dupName !== d) { u.dupName = d; if (!d) delete u.idOk; await Store.put('users', u); } }
+}
+function genUsername(name, suffix, taken, dob) {
   const w = noAcc(name).toLowerCase().replace(/[^a-z\s]/g, '').trim().split(/\s+/).filter(Boolean);
   const base = (w.pop() || 'hs') + w.map(x => x[0]).join('') + noAcc(suffix || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  let un = base, k = 1; while (taken.has(un)) un = base + (++k); taken.add(un); return un;
+  let un = base, k = 1;
+  if (taken.has(un) && dob) { const dm = String(dob).replace(/\D/g, '').slice(0, 4); if (dm.length === 4 && !taken.has(base + dm)) un = base + dm; }
+  while (taken.has(un)) un = base + (++k); taken.add(un); return un;
 }
 const canResetPw = u => ME.role === 'admin' || (ME.role === 'teacher' && u.role === 'student');
 function changePwModal(u, done) {
@@ -2408,16 +2436,19 @@ async function restorePw(u, done) {
 async function downloadTemplate(cls) {
   const X = await xlsxLib();
   const rows = [[`DANH SÁCH HỌC SINH${cls ? ' – LỚP ' + cls.name : ''}`], ['Điền từ dòng 4. Bắt buộc: Họ và tên. Tên đăng nhập / Mật khẩu để trống thì hệ thống tự tạo (mật khẩu mặc định 123456).'],
-    ['STT', 'Họ và tên', 'Tên đăng nhập', 'Mật khẩu', 'Email (đăng nhập Google – không bắt buộc)'],
-    [1, 'Nguyễn Văn An', 'an.nguyen', 'an2024', ''], [2, 'Trần Thị Bình', '', '', ''], [3, 'Lê Hoàng Cường', '', '', '']];
+    ['STT', 'Họ và tên', 'Ngày sinh', 'Tên đăng nhập', 'Mật khẩu', 'Mã học sinh (không bắt buộc)', 'Email (đăng nhập Google – không bắt buộc)'],
+    [1, 'Nguyễn Văn An', '12/03/2012', 'an.nguyen', 'an2024', '', ''], [2, 'Nguyễn Văn An', '05/09/2012', '', '', '', ''], [3, 'Trần Thị Bình', '', '', '', '', '']];
   const ws = X.utils.aoa_to_sheet(rows);
-  ws['!cols'] = [{ wch: 6 }, { wch: 30 }, { wch: 22 }, { wch: 16 }, { wch: 40 }];
-  ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 4 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 4 } }];
+  ws['!cols'] = [{ wch: 6 }, { wch: 30 }, { wch: 13 }, { wch: 20 }, { wch: 14 }, { wch: 18 }, { wch: 36 }];
+  ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 6 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 6 } }];
   const guide = [['HƯỚNG DẪN NHẬP DANH SÁCH HỌC SINH'], [''], ['1. Mỗi dòng một học sinh, bắt đầu từ dòng 4 của sheet "DanhSach" (có thể xoá 3 dòng ví dụ).'], ['2. Họ và tên: bắt buộc.'],
     ['3. Tên đăng nhập: chữ không dấu, số, dấu gạch dưới _ hoặc dấu chấm . (tối thiểu 3 ký tự). Để trống → tự tạo từ tên + lớp, VD: Nguyễn Văn An lớp 9A → annv9a.'],
     ['4. Mật khẩu: tối thiểu 4 ký tự. Để trống → 123456. Đây là "mật khẩu gốc" – khi học sinh quên, giáo viên bấm "Khôi phục gốc" để trả về mật khẩu này.'],
     ['5. Email: chỉ cần khi trường dùng đăng nhập Google; học sinh đăng nhập Google bằng email này sẽ tự vào đúng lớp.'],
-    ['6. Nếu tên đăng nhập đã có trong lớp, hệ thống cập nhật họ tên và mật khẩu gốc cho tài khoản đó.']];
+    ['6. Nếu tên đăng nhập đã có trong lớp, hệ thống cập nhật họ tên cho tài khoản đó. Tên đăng nhập phải khác nhau TOÀN TRƯỜNG: nếu đã có người khác dùng (VD: hs01 ở lớp khác) hoặc lặp lại trong file, hệ thống TỰ ĐỔI thành tên khác (hs01.8a…) và báo rõ để phát cho học sinh.'],
+    ['7. HỌC SINH TRÙNG HỌ TÊN: nên điền NGÀY SINH (hoặc Mã học sinh) để phân biệt. Hệ thống tạo tên đăng nhập khác nhau, VD: annv8a và annv8a0509 (thêm ngày-tháng sinh).'],
+    ['   Khi nhập lại file, học sinh được nhận ra theo Tên đăng nhập, rồi đến Họ tên + Ngày sinh / Mã HS – không tạo trùng tài khoản.'],
+    ['   Học sinh trùng tên đăng nhập lần đầu sẽ được hỏi xác nhận "Em là … sinh ngày …" để tránh vào nhầm tài khoản.']];
   const ws2 = X.utils.aoa_to_sheet(guide); ws2['!cols'] = [{ wch: 120 }];
   const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'DanhSach'); X.utils.book_append_sheet(wb, ws2, 'HuongDan');
   X.writeFile(wb, `Mau_danh_sach_hoc_sinh${cls ? '_' + noAcc(cls.name).replace(/\W+/g, '') : ''}.xlsx`);
@@ -2427,100 +2458,180 @@ async function readStudentSheet(file) {
   const wb = X.read(await file.arrayBuffer(), { type: 'array' });
   const sn = wb.SheetNames.find(n => /danh ?sach|^ds/i.test(noAcc(n))) || wb.SheetNames[0];
   const rows = X.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '', raw: false });
-  let h = -1, col = { name: 0, ho: -1, ten: -1, user: -1, pw: -1, email: -1 };
+  let h = -1, col = { name: 0, ho: -1, ten: -1, user: -1, pw: -1, email: -1, dob: -1, code: -1 };
   for (let i = 0; i < Math.min(rows.length, 20); i++) {
     const r = rows[i].map(c => noAcc(String(c)).toLowerCase().replace(/\s+/g, ' ').trim());
     const ni = r.findIndex(c => /^ho (va )?ten|^ho ten|^ten hoc sinh|^hoc sinh$|^full ?name/.test(c));
     const hi = r.findIndex(c => /^ho( va ten dem| dem| va dem)?$/.test(c)), ti = r.findIndex(c => c === 'ten');
     if (ni >= 0 || (hi >= 0 && ti >= 0)) {
-      h = i; col = { name: ni, ho: ni >= 0 ? -1 : hi, ten: ni >= 0 ? -1 : ti, user: r.findIndex(c => /dang nhap|tai khoan|username|user/.test(c)), pw: r.findIndex(c => /mat khau|password|^mk$/.test(c)), email: r.findIndex(c => /e-?mail|gmail/.test(c)) };
+      h = i; col = { name: ni, ho: ni >= 0 ? -1 : hi, ten: ni >= 0 ? -1 : ti, user: r.findIndex(c => /dang nhap|tai khoan|username|user/.test(c)), pw: r.findIndex(c => /mat khau|password|^mk$/.test(c)), email: r.findIndex(c => /e-?mail|gmail/.test(c)), dob: r.findIndex(c => /ngay sinh|ngay thang nam sinh|^ns$|birth/.test(c)), code: r.findIndex(c => /^ma( hoc sinh| hs| dinh danh| so)?\b|^mshs|ma dinh danh/.test(c)) };
       break;
     }
   }
   const cell = (r, i) => i >= 0 ? String(r[i] ?? '').trim() : '';
-  return rows.slice(h + 1).map(r => ({ name: (col.name >= 0 ? cell(r, col.name) : (cell(r, col.ho) + ' ' + cell(r, col.ten))).replace(/\s+/g, ' ').trim(), username: cell(r, col.user).toLowerCase(), pw: cell(r, col.pw), email: cell(r, col.email).toLowerCase() }))
+  return rows.slice(h + 1).map(r => ({ name: (col.name >= 0 ? cell(r, col.name) : (cell(r, col.ho) + ' ' + cell(r, col.ten))).replace(/\s+/g, ' ').trim(), username: cell(r, col.user).toLowerCase(), pw: cell(r, col.pw), email: cell(r, col.email).toLowerCase(), dob: normDob(cell(r, col.dob ?? -1)), code: cell(r, col.code ?? -1) }))
     .filter(x => x.name && !/^\d+$/.test(x.name) && !/^(stt|ho va ten)$/i.test(noAcc(x.name)));
 }
 async function exportAccounts(cls, list) {
   const X = await xlsxLib();
-  const rows = [[`DANH SÁCH TÀI KHOẢN – LỚP ${cls.name}`], [], ['STT', 'Họ và tên', 'Tên đăng nhập', 'Mật khẩu gốc', 'Ghi chú']];
-  list.forEach((u, i) => rows.push([i + 1, u.name, u.username || u.email || '', u.username ? (u.pw0 || DEF_PW) : '(Google)', u.pwChanged ? 'HS đã đổi mật khẩu' : '']));
-  const ws = X.utils.aoa_to_sheet(rows); ws['!cols'] = [{ wch: 6 }, { wch: 30 }, { wch: 22 }, { wch: 16 }, { wch: 24 }]; ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 4 } }];
+  const rows = [[`DANH SÁCH TÀI KHOẢN – LỚP ${cls.name}`], [], ['STT', 'Họ và tên', 'Ngày sinh', 'Mã HS', 'Tên đăng nhập', 'Mật khẩu gốc', 'Ghi chú']];
+  const cnt = {}; list.forEach(u => cnt[nkey(u.name)] = (cnt[nkey(u.name)] || 0) + 1);
+  list.forEach((u, i) => rows.push([i + 1, u.name, u.dob || '', u.code || '', u.username || u.email || '', u.username ? (u.pw0 || DEF_PW) : '(Google)', [cnt[nkey(u.name)] > 1 || u.dupName ? 'TRÙNG HỌ TÊN – dùng đúng tên đăng nhập này' : '', u.pwChanged ? 'HS đã đổi mật khẩu' : ''].filter(Boolean).join('; ')]));
+  const ws = X.utils.aoa_to_sheet(rows); ws['!cols'] = [{ wch: 6 }, { wch: 28 }, { wch: 12 }, { wch: 12 }, { wch: 20 }, { wch: 14 }, { wch: 40 }]; ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 6 } }];
   const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'TaiKhoan'); X.writeFile(wb, `Tai_khoan_lop_${noAcc(cls.name).replace(/\W+/g, '')}.xlsx`);
 }
 async function importStudents(cls, users, file) {
   const rows = await readStudentSheet(file);
   if (!rows.length) throw new Error('Không tìm thấy học sinh nào. Hãy dùng file mẫu (cột "Họ và tên").');
-  const taken = new Set(users.map(u => (u.username || '').toLowerCase()).filter(Boolean));
-  const seen = new Set(); const plan = [];
-  for (const r of rows) {
-    const it = { ...r, act: 'new', err: '' };
-    if (r.username) {
-      if (!/^[a-z0-9_.]{3,}$/.test(r.username)) it.err = 'Tên đăng nhập không hợp lệ';
-      else if (seen.has(r.username)) it.err = 'Trùng tên đăng nhập trong file';
-      else { const ex = users.find(u => (u.username || '').toLowerCase() === r.username); if (ex) { if (ex.classId === cls.id && ex.role === 'student') { it.act = 'upd'; it.user = ex; } else it.err = 'Đã có tài khoản khác dùng tên này'; } }
+  const slug = noAcc(cls.name).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const cleanUn = s => noAcc(String(s || '')).toLowerCase().replace(/\s+/g, '').replace(/[^a-z0-9_.]/g, '');
+  const inCls = users.filter(u => u.role === 'student' && u.classId === cls.id).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const fileCnt = {}; rows.forEach(r => fileCnt[nkey(r.name)] = (fileCnt[nkey(r.name)] || 0) + 1);
+  const opt = { move: false };
+  const build = () => {
+    const taken = new Set(users.map(u => (u.username || '').toLowerCase()).filter(Boolean)); const seen = new Set(); const claimed = new Set(); const plan = [];
+    const free = un => !taken.has(un) && !seen.has(un);
+    // tên đăng nhập bị trùng → tạo tên khác: thêm tên lớp, rồi ngày-tháng sinh, rồi số
+    const altUn = (base, r) => { const short = base.length < 3; base = short ? (base + slug) : base; const tries = [short ? base : '', base.endsWith(slug) ? '' : base + '.' + slug, r.dob ? base + String(r.dob).replace(/\D/g, '').slice(0, 4) : '', r.dob ? base + '.' + slug + String(r.dob).replace(/\D/g, '').slice(0, 4) : ''].filter(Boolean); for (const t of tries) if (free(t)) return t; let k = 2; while (!free(base + k)) k++; return base + k; };
+    const matchExisting = r => {
+      const cand = inCls.filter(u => !claimed.has(u.id));
+      if (r.code) { const u = cand.find(u => u.code && u.code === r.code); if (u) return u; }
+      if (r.dob) { const u = cand.find(u => nkey(u.name) === nkey(r.name) && u.dob === r.dob); if (u) return u; if (cand.some(u => nkey(u.name) === nkey(r.name) && u.dob)) return null; }
+      return cand.find(u => nkey(u.name) === nkey(r.name) && (!r.dob || !u.dob)) || null;
+    };
+    for (const r of rows) {
+      const it = { ...r, act: 'new', err: '', note: '' };
+      let want = r.username ? cleanUn(r.username) : '';
+      if (r.username && want !== r.username) it.note = `Chuẩn hoá “${r.username}” → “${want}”`;
+      if (want) {
+        const ex = users.find(u => (u.username || '').toLowerCase() === want);
+        if (ex && ex.classId === cls.id && ex.role === 'student' && !claimed.has(ex.id) && !seen.has(want)) { it.act = 'upd'; it.user = ex; it.username = want; }
+        else if (ex && opt.move && ex.role === 'student' && !claimed.has(ex.id) && nkey(ex.name) === nkey(r.name) && (!r.dob || !ex.dob || ex.dob === r.dob) && !seen.has(want)) { it.act = 'move'; it.user = ex; it.username = want; it.note = 'Chuyển từ lớp khác sang'; }
+        else if (ex || seen.has(want) || want.length < 3) { const nu = altUn(want, r); it.note = `“${want}” ${seen.has(want) ? 'trùng trong file' : ex ? 'đã có người dùng' : 'quá ngắn'} → đổi thành “${nu}”`; it.renamed = true; it.username = nu; }
+        else it.username = want;
+      } else { const ex = matchExisting(r); if (ex) { it.act = 'upd'; it.user = ex; it.username = ex.username; } }
+      if (r.pw && r.pw.length < 4) it.err = 'Mật khẩu < 4 ký tự';
+      if (!it.err && !it.username) it.username = genUsername(r.name, cls.name, new Set([...taken, ...seen]), r.dob);
+      if (!it.err) { seen.add(it.username); taken.add(it.username); if (it.user) claimed.add(it.user.id); }
+      it.dup = fileCnt[nkey(r.name)] > 1 || inCls.some(u => nkey(u.name) === nkey(r.name) && u.id !== it.user?.id);
+      if (it.dup && !r.dob && !r.code && it.act === 'new') it.warn = 'Trùng họ tên – nên điền ngày sinh để phân biệt';
+      it.pw = r.pw || (it.user?.pw0) || DEF_PW; it.pwGiven = !!r.pw;
+      plan.push(it);
     }
-    if (r.pw && r.pw.length < 4) it.err = it.err || 'Mật khẩu < 4 ký tự';
-    if (!it.err && !r.username) it.username = genUsername(r.name, cls.name, taken);
-    if (!it.err) { seen.add(it.username); taken.add(it.username); }
-    it.pw = r.pw || (it.user?.pw0) || DEF_PW;
-    plan.push(it);
-  }
-  const ok = plan.filter(x => !x.err);
-  const m = modal(`<h3>${ic('upload', 20)} Nhập danh sách lớp ${esc(cls.name)} từ Excel</h3>
-    <div class="row small" style="margin-bottom:10px"><span class="pill ok">${plan.filter(x => !x.err && x.act === 'new').length} tài khoản mới</span><span class="pill pri">${plan.filter(x => !x.err && x.act === 'upd').length} cập nhật</span>${plan.some(x => x.err) ? `<span class="pill bad">${plan.filter(x => x.err).length} dòng lỗi (bỏ qua)</span>` : ''}</div>
-    <div class="tblwrap" style="max-height:55vh"><table class="tbl"><thead><tr><th>#</th><th>Họ và tên</th><th>Tên đăng nhập</th><th>Mật khẩu</th><th>Trạng thái</th></tr></thead><tbody>${plan.map((x, i) => `<tr><td>${i + 1}</td><td><b>${esc(x.name)}</b></td><td class="mono">${esc(x.username || '')}</td><td class="mono">${esc(x.pw)}</td><td>${x.err ? `<span class="pill bad">${esc(x.err)}</span>` : x.act === 'upd' ? '<span class="pill pri">Cập nhật</span>' : '<span class="pill ok">Mới</span>'}</td></tr>`).join('')}</tbody></table></div>
-    <div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="imOk" ${ok.length ? '' : 'disabled'}>${ic('check', 16)} Tạo / cập nhật ${ok.length} tài khoản</button></div>`, { wide: true, sticky: true });
+    return plan;
+  };
+  let plan = build();
+  const m = modal(`<h3>${ic('upload', 20)} Nhập danh sách lớp ${esc(cls.name)} từ Excel</h3><div id="imBody"></div>
+    <div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="imOk">${ic('check', 16)} Tạo / cập nhật</button></div>`, { wide: true, sticky: true });
+  const draw = () => {
+    const ok = plan.filter(x => !x.err); const ren = plan.filter(x => x.renamed).length; const mv = plan.filter(x => x.act === 'move').length;
+    m.querySelector('#imBody').innerHTML = `<div class="row small" style="margin-bottom:8px"><span class="pill ok">${plan.filter(x => !x.err && x.act === 'new').length} tài khoản mới</span><span class="pill pri">${plan.filter(x => !x.err && x.act === 'upd').length} cập nhật</span>${mv ? `<span class="pill pri">${mv} chuyển lớp</span>` : ''}${ren ? `<span class="pill warn">${ren} tên đăng nhập bị trùng → tự đổi tên khác</span>` : ''}${plan.some(x => x.err) ? `<span class="pill bad">${plan.filter(x => x.err).length} dòng lỗi (bỏ qua)</span>` : ''}</div>
+      ${ren || plan.some(x => x.username && users.some(u => u.username === x.username && u.classId !== cls.id)) ? `<div class="infobox" style="margin-bottom:8px">${ic('help', 18)}<div>Tên đăng nhập phải <b>khác nhau trong toàn trường</b> (học sinh đăng nhập bằng tên này). Tên bị trùng được tự đổi bằng cách thêm tên lớp / ngày sinh, VD: <span class="mono">hs01 → hs01.${esc(slug)}</span>. Hãy phát cho học sinh <b>tên đăng nhập ở cột bên dưới</b> (có trong file “Tải danh sách tài khoản” sau khi nhập).<label class="small" style="display:block;margin-top:6px"><input type="checkbox" id="imMove" ${opt.move ? 'checked' : ''}> Nếu tên đăng nhập thuộc <b>chính em đó</b> (cùng họ tên) đang ở lớp khác thì <b>chuyển em sang lớp ${esc(cls.name)}</b>, giữ tài khoản và kết quả cũ</label></div></div>` : ''}
+      <div class="tblwrap" style="max-height:52vh"><table class="tbl"><thead><tr><th>#</th><th>Họ và tên</th><th>Ngày sinh</th><th>Tên đăng nhập</th><th>Mật khẩu</th><th>Trạng thái</th></tr></thead><tbody>${plan.map((x, i) => `<tr><td>${i + 1}</td><td><b>${esc(x.name)}</b>${x.dup ? ' <span class="pill warn xs">trùng tên</span>' : ''}${x.warn ? `<div class="xs" style="color:#b45309">${esc(x.warn)}</div>` : ''}</td><td class="small">${esc(x.dob || '')}</td><td class="mono"><b>${esc(x.username || '')}</b>${x.note ? `<div class="xs" style="color:${x.renamed ? '#b45309' : 'var(--muted)'};font-family:inherit">${esc(x.note)}</div>` : ''}</td><td class="mono">${x.act !== 'new' && !x.pwGiven ? '<span class="xs muted">giữ nguyên</span>' : esc(x.pw)}</td><td>${x.err ? `<span class="pill bad">${esc(x.err)}</span>` : x.act === 'upd' ? '<span class="pill pri">Cập nhật</span>' : x.act === 'move' ? '<span class="pill pri">Chuyển lớp</span>' : '<span class="pill ok">Tạo mới</span>'}</td></tr>`).join('')}</tbody></table></div>`;
+    const b = m.querySelector('#imOk'); b.disabled = !ok.length; b.innerHTML = `${ic('check', 16)} Tạo / cập nhật ${ok.length} tài khoản`;
+    const mvBox = m.querySelector('#imMove'); if (mvBox) mvBox.onchange = () => { opt.move = mvBox.checked; plan = build(); draw(); };
+  };
+  draw();
   return new Promise(res => {
     m.querySelector('[data-close]').addEventListener('click', () => res(false));
     m.querySelector('#imOk').onclick = () => busy(m.querySelector('#imOk'), async () => {
-      const done = [];
-      for (const x of ok) {
+      const done = []; const oldCls = new Set();
+      for (const x of plan.filter(x => !x.err)) {
         const u = x.user || { id: uid(), role: 'student', createdAt: Date.now() };
-        Object.assign(u, { name: x.name, username: x.username, classId: cls.id, grade: cls.grade, approved: true, pw0: x.pw, pass: await hashPw(x.pw), pwChanged: false });
-        if (x.email) u.email = x.email;
+        if (x.act === 'move' && u.classId) oldCls.add(u.classId);
+        Object.assign(u, { name: x.name, username: x.username, classId: cls.id, grade: cls.grade, approved: true });
+        if (!x.user || x.pwGiven || !u.pass) Object.assign(u, { pw0: x.pw, pass: await hashPw(x.pw), pwChanged: false });
+        if (x.email) u.email = x.email; if (x.dob) u.dob = x.dob; if (x.code) u.code = x.code;
         await Store.put('users', u); done.push(u);
       }
+      await markDupNames(cls.id); for (const c of oldCls) await markDupNames(c);
       m.remove();
-      const r = modal(`<h3>${ic('check', 20)} Đã xử lý ${done.length} tài khoản</h3><p class="muted small">Tải danh sách tài khoản để in / gửi cho học sinh.</p><div class="mact"><button class="btn" id="bX">${ic('download', 16)} Tải danh sách tài khoản (Excel)</button><button class="btn pri" data-close>Xong</button></div>`);
+      const ren = plan.filter(x => x.renamed && !x.err);
+      const r = modal(`<h3>${ic('check', 20)} Đã xử lý ${done.length} tài khoản</h3>${ren.length ? `<div class="warnbox"><b>${ren.length} học sinh được đổi tên đăng nhập</b> do trùng: ${ren.slice(0, 8).map(x => `${esc(x.name)} → <span class="mono">${esc(x.username)}</span>`).join(', ')}${ren.length > 8 ? '…' : ''}</div>` : ''}<p class="muted small">Tải danh sách tài khoản (hoặc "In phiếu tài khoản" trong trang lớp) để phát đúng tên đăng nhập cho học sinh.</p><div class="mact"><button class="btn" id="bX">${ic('download', 16)} Tải danh sách tài khoản (Excel)</button><button class="btn pri" data-close>Xong</button></div>`);
       r.querySelector('#bX').onclick = () => exportAccounts(cls, done);
       r.querySelector('[data-close]').addEventListener('click', () => res(true));
     });
   });
 }
+// Sửa thông tin học sinh (họ tên, ngày sinh, mã HS, tên đăng nhập)
+function editStudentModal(u, users, cls, done) {
+  const m = modal(`<h3>${ic('edit', 20)} Sửa thông tin học sinh</h3>
+    <div class="row"><div class="fld" style="flex:2"><label>Họ và tên</label><input id="eN" class="inp" value="${esc(u.name)}"></div><div class="fld"><label>Ngày sinh</label><input id="eD" class="inp" value="${esc(u.dob || '')}" placeholder="dd/mm/yyyy"></div></div>
+    <div class="row"><div class="fld"><label>Mã học sinh (không bắt buộc)</label><input id="eC" class="inp" value="${esc(u.code || '')}"></div><div class="fld"><label>Tên đăng nhập</label><input id="eU" class="inp mono" value="${esc(u.username || '')}"></div></div>
+    <p class="xs muted">Đổi tên đăng nhập thì phải báo lại cho học sinh. Tên đăng nhập: chữ không dấu, số, dấu chấm hoặc gạch dưới, tối thiểu 3 kí tự, không trùng với ai trong toàn trường.</p>
+    <div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="eOk">${ic('check', 16)} Lưu</button></div>`);
+  m.querySelector('#eOk').onclick = e => busy(e.currentTarget, async () => {
+    const n = m.querySelector('#eN').value.replace(/\s+/g, ' ').trim(), un = m.querySelector('#eU').value.trim().toLowerCase(); if (!n) throw new Error('Nhập họ và tên');
+    if (u.username && !/^[a-z0-9_.]{3,}$/.test(un)) throw new Error('Tên đăng nhập không hợp lệ');
+    if (u.username && un !== u.username && (await Store.all('users')).some(x => x.id !== u.id && (x.username || '').toLowerCase() === un)) throw new Error('Tên đăng nhập này đã có người dùng');
+    const changedName = nkey(n) !== nkey(u.name) || (u.dob || '') !== normDob(m.querySelector('#eD').value);
+    Object.assign(u, { name: n, dob: normDob(m.querySelector('#eD').value), code: m.querySelector('#eC').value.trim() }); if (u.username) u.username = un; if (changedName) delete u.idOk;
+    await Store.put('users', u); await markDupNames(cls.id); m.remove(); toast('Đã lưu thông tin học sinh', 'ok'); done && done();
+  });
+}
+// In phiếu tài khoản cắt rời cho từng học sinh
+function printSlips(cls, st) {
+  const cnt = {}; st.forEach(u => cnt[nkey(u.name)] = (cnt[nkey(u.name)] || 0) + 1);
+  const url = location.origin + location.pathname;
+  const card = u => `<div class="slip"><div class="h">${esc(APP.name)} – Lớp ${esc(cls.name)}</div><div class="n">${esc(u.name)}</div>${u.dob ? `<div class="r">Ngày sinh: <b>${esc(u.dob)}</b></div>` : ''}<div class="r">Tên đăng nhập: <b class="m">${esc(u.username || u.email || '')}</b></div><div class="r">Mật khẩu: <b class="m">${u.username ? (u.pwChanged ? '(em đã tự đổi)' : esc(u.pw0 || DEF_PW)) : 'Đăng nhập Google'}</b></div>${cnt[nkey(u.name)] > 1 ? '<div class="w">⚠ Lớp có bạn trùng họ tên – em chỉ dùng đúng tên đăng nhập trên phiếu này.</div>' : ''}<div class="u">${esc(url)}</div></div>`;
+  const w = window.open('', '_blank'); if (!w) return toast('Trình duyệt chặn cửa sổ in – hãy cho phép popup', 'bad');
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Phiếu tài khoản lớp ${esc(cls.name)}</title><style>body{font-family:Arial,sans-serif;margin:10mm}.grid{display:grid;grid-template-columns:1fr 1fr;gap:0}.slip{border:1px dashed #94a3b8;padding:10px 12px;page-break-inside:avoid;font-size:13px;line-height:1.5}.h{font-size:11px;color:#475569}.n{font-size:16px;font-weight:bold;color:#1e3a8a;margin:2px 0}.m{font-family:Consolas,monospace;font-size:15px}.w{color:#b45309;font-size:11.5px;margin-top:3px}.u{font-size:10.5px;color:#64748b;margin-top:4px}@media print{body{margin:6mm}}</style></head><body><h3 style="margin:0 0 8px">Phiếu tài khoản – Lớp ${esc(cls.name)} (${st.length} học sinh)</h3><div class="grid">${st.map(card).join('')}</div><script>setTimeout(()=>print(),500)<\/script></body></html>`); w.document.close();
+}
+// Học sinh trùng họ tên: lần đầu đăng nhập phải xác nhận đúng là mình
+async function confirmIdentity() {
+  if (!ME || ME.role !== 'student' || !ME.dupName || ME.idOk) return;
+  const cls = ME.classId ? await Store.get('classes', ME.classId).catch(() => null) : null;
+  const m = modal(`<h3>${ic('user', 20)} Xác nhận tài khoản</h3><p>Lớp em có bạn <b>trùng họ tên</b>. Hãy kiểm tra đây có đúng là em không:</p>
+    <div class="card" style="background:var(--pri-soft);border:0"><div style="font-size:18px;font-weight:800;color:var(--pri)">${esc(ME.name)}</div><div>Lớp: <b>${esc(cls?.name || '')}</b></div>${ME.dob ? `<div>Ngày sinh: <b>${esc(ME.dob)}</b></div>` : ''}${ME.code ? `<div>Mã học sinh: <b>${esc(ME.code)}</b></div>` : ''}<div>Tên đăng nhập: <b class="mono">${esc(ME.username || '')}</b></div></div>
+    ${ME.dob ? '' : '<p class="small muted">Tài khoản chưa có ngày sinh – nếu không chắc, hãy hỏi thầy cô tên đăng nhập đúng của em.</p>'}
+    <div class="mact"><button class="btn danger" id="idNo">Không phải em</button><button class="btn pri" id="idOk">${ic('check', 16)} Đúng là em</button></div>`, { sticky: true });
+  m.querySelector('[data-close]')?.remove();
+  m.querySelector('#idOk').onclick = async () => { ME.idOk = true; const u = await Store.get('users', ME.id); if (u) { u.idOk = true; await Store.put('users', u); } m.remove(); toast('Cảm ơn em!', 'ok'); };
+  m.querySelector('#idNo').onclick = async () => { m.remove(); await logout(); setTimeout(() => toast('Em đã đăng nhập nhầm tài khoản của bạn trùng tên. Hãy dùng đúng tên đăng nhập trên phiếu thầy cô phát (thường có thêm ngày-tháng sinh ở cuối).', 'bad'), 400); };
+}
+
 async function vClassDetail(el, p, classes, users) {
   const c = classes.find(x => x.id === p.id); if (!c) { el.innerHTML = emptyBox('x', 'Không tìm thấy lớp'); return; }
   const st = users.filter(u => u.role === 'student' && u.classId === c.id).sort((a, b) => (a.approved === b.approved ? 0 : a.approved ? 1 : -1) || a.name.split(' ').pop().localeCompare(b.name.split(' ').pop(), 'vi') || a.name.localeCompare(b.name, 'vi'));
-  const show = !!p.show;
+  const show = !!p.show; const dupC = {}; st.forEach(u => dupC[nkey(u.name)] = (dupC[nkey(u.name)] || 0) + 1); const nDup = Object.values(dupC).filter(v => v > 1).length;
   el.innerHTML = `<div class="pagebar"><button class="btn ghost" data-go="classes">${ic('left', 16)} Danh sách lớp</button><h2>Lớp ${esc(c.name)}</h2><span class="pill">Khối ${c.grade}</span><span class="pill pri">${st.filter(u => u.approved).length} học sinh</span><span class="sp"></span><button class="btn danger" id="bDelC">${ic('trash', 16)} Xoá lớp</button></div>
   <div class="card" style="margin-bottom:16px"><div class="row"><b>${ic('users')} Thêm học sinh:</b>
     <button class="btn" id="bTpl">${ic('download', 16)} Tải file mẫu Excel</button>
     <label class="btn pri">${ic('upload', 16)} Nhập từ Excel<input type="file" id="xIn" class="hide" accept=".xlsx,.xls,.csv"></label>
     <button class="btn" id="bAdd">${ic('plus', 16)} Thêm nhanh theo tên</button>
-    <span class="sp"></span><button class="btn" id="bExp" ${st.length ? '' : 'disabled'}>${ic('file', 16)} Xuất danh sách tài khoản</button></div>
-    <p class="small muted" style="margin:10px 0 0">File mẫu gồm cột Họ và tên, Tên đăng nhập, Mật khẩu (có thể tạo sẵn). Để trống tên đăng nhập / mật khẩu thì hệ thống tự tạo, mật khẩu mặc định <b>${DEF_PW}</b>.</p></div>
-  <div class="tblwrap"><table class="tbl"><thead><tr><th>#</th><th>Họ và tên</th><th>Tên đăng nhập</th><th>Mật khẩu gốc <button class="btn ghost sm" data-go="classes" data-p="${P({ id: c.id, show: !show })}" title="Hiện / ẩn">${ic('eye', 15)}</button></th><th>Trạng thái</th><th style="text-align:right">Thao tác</th></tr></thead><tbody>${st.length ? st.map((u, i) => `<tr><td>${i + 1}</td><td><b>${esc(u.name)}</b></td><td class="mono small">${esc(u.username || u.email || '')}</td>
+    <span class="sp"></span><button class="btn" id="bSlip" ${st.length ? '' : 'disabled'}>${ic('download', 16)} In phiếu tài khoản</button><button class="btn" id="bExp" ${st.length ? '' : 'disabled'}>${ic('file', 16)} Xuất danh sách tài khoản</button></div>
+    ${nDup ? `<div class="warnbox" style="margin-top:10px"><b>Lớp có ${nDup} nhóm học sinh trùng họ tên.</b> Mỗi em có <b>tên đăng nhập riêng</b> (cột Tên đăng nhập). Hãy bấm "Sửa" để điền ngày sinh phân biệt, và phát <b>phiếu tài khoản</b> đúng cho từng em. Lần đăng nhập đầu, học sinh trùng tên sẽ phải xác nhận "Em là … sinh ngày …" nên không vào nhầm.</div>` : ''}
+    <p class="small muted" style="margin:10px 0 0">File mẫu gồm cột Họ và tên, <b>Ngày sinh</b> (nên điền để phân biệt học sinh trùng tên), Tên đăng nhập, Mật khẩu, Mã HS (có thể tạo sẵn). Để trống tên đăng nhập / mật khẩu thì hệ thống tự tạo, mật khẩu mặc định <b>${DEF_PW}</b>.</p></div>
+  <div class="tblwrap"><table class="tbl"><thead><tr><th>#</th><th>Họ và tên</th><th>Tên đăng nhập</th><th>Mật khẩu gốc <button class="btn ghost sm" data-go="classes" data-p="${P({ id: c.id, show: !show })}" title="Hiện / ẩn">${ic('eye', 15)}</button></th><th>Trạng thái</th><th style="text-align:right">Thao tác</th></tr></thead><tbody>${st.length ? st.map((u, i) => `<tr class="${dupC[nkey(u.name)] > 1 ? 'duprow' : ''}"><td>${i + 1}</td><td><b>${esc(u.name)}</b>${dupC[nkey(u.name)] > 1 ? ` <span class="pill warn xs" title="Lớp có ${dupC[nkey(u.name)]} học sinh cùng họ tên – phát đúng tên đăng nhập cho từng em">trùng tên</span>` : ''}<div class="xs muted">${[u.dob ? 'NS ' + esc(u.dob) : '', u.code ? 'Mã ' + esc(u.code) : ''].filter(Boolean).join(' · ')}${u.dupName && u.idOk ? ' · <span style="color:var(--ok)">đã xác nhận</span>' : ''}</div></td><td class="mono small"><b>${esc(u.username || u.email || '')}</b></td>
     <td class="mono small">${u.username ? (show ? esc(u.pw0 || DEF_PW) : '••••••') : '<span class="muted">Google</span>'}</td>
     <td>${u.approved ? '<span class="pill ok">Đang học</span>' : '<span class="pill warn">Chờ duyệt</span>'}${u.pwChanged ? ' <span class="pill xs" title="Học sinh / giáo viên đã đổi mật khẩu">đã đổi MK</span>' : ''}</td>
-    <td style="text-align:right;white-space:nowrap">${!u.approved ? `<button class="btn sm pri" data-ap="${u.id}">Duyệt</button> ` : ''}${u.username ? `<button class="btn sm" data-cpw="${u.id}" title="Đổi mật khẩu">${ic('edit', 14)} Đổi MK</button> <button class="btn sm" data-rpw="${u.id}" title="Khôi phục mật khẩu gốc">${ic('refresh', 14)} Khôi phục gốc</button> ` : ''}<button class="btn sm danger" data-rm="${u.id}" title="Xoá khỏi lớp">${ic('trash', 14)}</button></td></tr>`).join('') : `<tr><td colspan="6">${emptyBox('users', 'Lớp chưa có học sinh', 'Tải file mẫu Excel, điền danh sách rồi bấm "Nhập từ Excel".')}</td></tr>`}</tbody></table></div>`;
+    <td style="text-align:right;white-space:nowrap">${!u.approved ? `<button class="btn sm pri" data-ap="${u.id}">Duyệt</button> ` : ''}${u.username ? `<button class="btn sm" data-cpw="${u.id}" title="Đổi mật khẩu">${ic('edit', 14)} Đổi MK</button> <button class="btn sm" data-rpw="${u.id}" title="Khôi phục mật khẩu gốc">${ic('refresh', 14)} Khôi phục gốc</button> ` : ''}<button class="btn sm" data-ued="${u.id}" title="Sửa họ tên, ngày sinh, tên đăng nhập">${ic('edit', 14)} Sửa</button> <button class="btn sm danger" data-rm="${u.id}" title="Xoá khỏi lớp">${ic('trash', 14)}</button></td></tr>`).join('') : `<tr><td colspan="6">${emptyBox('users', 'Lớp chưa có học sinh', 'Tải file mẫu Excel, điền danh sách rồi bấm "Nhập từ Excel".')}</td></tr>`}</tbody></table></div>`;
   const reload = () => go('classes', p);
   const byId = id => users.find(x => x.id === id);
   const upd = async (id, f) => { const u = byId(id); f(u); await Store.put('users', u); reload(); };
   el.querySelectorAll('[data-ap]').forEach(b => b.onclick = () => upd(b.dataset.ap, u => { u.approved = true; u.grade = c.grade; }));
   el.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => { if (await ask('Xoá học sinh khỏi lớp? (Tài khoản vẫn còn, có thể thêm vào lớp khác.)', 'Xoá khỏi lớp', true)) upd(b.dataset.rm, u => { u.classId = ''; }); });
   el.querySelectorAll('[data-cpw]').forEach(b => b.onclick = () => changePwModal(byId(b.dataset.cpw), reload));
+  el.querySelectorAll('[data-ued]').forEach(b => b.onclick = () => editStudentModal(byId(b.dataset.ued), users, c, reload));
+  $('#bSlip').onclick = () => printSlips(c, st);
   el.querySelectorAll('[data-rpw]').forEach(b => b.onclick = () => restorePw(byId(b.dataset.rpw), reload));
   $('#bTpl').onclick = e => busy(e.currentTarget, () => downloadTemplate(c));
   $('#bExp').onclick = e => busy(e.currentTarget, () => exportAccounts(c, st));
   $('#xIn').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { if (await importStudents(c, users, f)) reload(); } catch (err) { console.error(err); toast(err.message, 'bad'); } };
   $('#bDelC').onclick = async () => { if (await ask(`Xoá lớp ${esc(c.name)}? Học sinh trong lớp sẽ không còn thuộc lớp nào.`, 'Xoá lớp', true)) { for (const u of users.filter(u => u.classId === c.id)) { u.classId = ''; await Store.put('users', u); } await Store.del('classes', c.id); go('classes'); } };
   $('#bAdd').onclick = () => {
-    const m = modal(`<h3>${ic('users', 20)} Thêm nhanh học sinh vào lớp ${esc(c.name)}</h3><p class="small muted">Mỗi dòng một học sinh (họ và tên). Hệ thống tự tạo tên đăng nhập.</p><textarea id="nms" class="inp" rows="9" placeholder="Nguyễn Văn An\nTrần Thị Bình"></textarea><div class="fld" style="margin-top:12px"><label>Mật khẩu gốc cho các tài khoản này</label>${pwInput('npw', '', DEF_PW)}</div><div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="bMk">Tạo tài khoản</button></div>`);
+    const m = modal(`<h3>${ic('users', 20)} Thêm nhanh học sinh vào lớp ${esc(c.name)}</h3><p class="small muted">Mỗi dòng một học sinh: <b>họ và tên</b>, có thể thêm <b>ngày sinh</b> sau dấu chấm phẩy (VD: <i>Nguyễn Văn An; 12/03/2012</i>) – nên ghi khi lớp có học sinh trùng tên. Hệ thống tự tạo tên đăng nhập riêng cho từng em.</p><textarea id="nms" class="inp" rows="9" placeholder="Nguyễn Văn An\nTrần Thị Bình"></textarea><div class="fld" style="margin-top:12px"><label>Mật khẩu gốc cho các tài khoản này</label>${pwInput('npw', '', DEF_PW)}</div><div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="bMk">Tạo tài khoản</button></div>`);
     m.querySelector('#bMk').onclick = async () => {
-      const names = m.querySelector('#nms').value.split('\n').map(s => s.trim()).filter(Boolean); if (!names.length) return;
+      let items = m.querySelector('#nms').value.split('\n').map(s => s.trim()).filter(Boolean).map(l => { const [n, d] = l.split(/\s*[;|\t]\s*|\s*,\s*(?=\d)/); return { n: n.replace(/\s+/g, ' ').trim(), dob: normDob(d || '') }; }).filter(x => x.n); if (!items.length) return;
       const pw = m.querySelector('#npw').value || DEF_PW; if (pw.length < 4) return toast('Mật khẩu tối thiểu 4 ký tự', 'bad');
+      const ex = items.filter(x => st.some(u => nkey(u.name) === nkey(x.n) && (!x.dob || !u.dob || u.dob === x.dob)));
+      if (ex.length) {
+        const ch = await new Promise(res => { const q = modal(`<h3>${ic('users', 20)} Có ${ex.length} tên đã có trong lớp</h3><p class="small">${ex.map(x => `<b>${esc(x.n)}</b>${x.dob ? ' (' + esc(x.dob) + ')' : ''}`).join(', ')}</p><p class="small muted">Nếu đây là <b>học sinh khác trùng họ tên</b>, chọn “Vẫn tạo thêm” – mỗi em sẽ có tên đăng nhập riêng (nên ghi ngày sinh sau tên, VD: <i>Nguyễn Văn An; 05/09/2012</i>). Nếu là thêm nhầm lần hai, chọn “Bỏ qua tên đã có”.</p><div class="mact"><button class="btn" data-v="cancel">Huỷ</button><button class="btn" data-v="skip">Bỏ qua tên đã có</button><button class="btn pri" data-v="add">Vẫn tạo thêm</button></div>`); q.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { q.remove(); res(b.dataset.v); }); });
+        if (ch === 'cancel') return; if (ch === 'skip') items = items.filter(x => !ex.includes(x)); if (!items.length) return toast('Không có tên mới để thêm', 'bad');
+      }
       const h = await hashPw(pw); const taken = new Set(users.map(u => (u.username || '').toLowerCase())); const made = [];
-      for (const n of names) { const u = { id: uid(), username: genUsername(n, c.name, taken), pass: h, pw0: pw, name: n, role: 'student', classId: c.id, grade: c.grade, approved: true, createdAt: Date.now() }; await Store.put('users', u); made.push(u); }
+      for (const x of items) { const u = { id: uid(), username: genUsername(x.n, c.name, taken, x.dob), pass: h, pw0: pw, name: x.n, dob: x.dob || '', role: 'student', classId: c.id, grade: c.grade, approved: true, createdAt: Date.now() }; await Store.put('users', u); made.push(u); }
+      await markDupNames(c.id);
       m.remove();
       const r = modal(`<h3>${ic('check', 20)} Đã tạo ${made.length} tài khoản</h3><div class="tblwrap"><table class="tbl"><thead><tr><th>Họ và tên</th><th>Tên đăng nhập</th><th>Mật khẩu</th></tr></thead><tbody>${made.map(u => `<tr><td>${esc(u.name)}</td><td class="mono"><b>${u.username}</b></td><td class="mono">${esc(pw)}</td></tr>`).join('')}</tbody></table></div><div class="mact"><button class="btn" id="bDl">${ic('download', 16)} Tải danh sách (Excel)</button><button class="btn pri" data-close>Xong</button></div>`);
       r.querySelector('#bDl').onclick = () => exportAccounts(c, made);
@@ -2540,6 +2651,17 @@ async function openExam(ex, opt = {}) {
   // Lượt làm đang dở được ghi trên máy chủ → đổi máy / xoá trình duyệt vẫn giữ đúng giờ bắt đầu
   const stId = `${ex.id}_${ME.id}`; let started = null;
   if (real) { try { started = await Store.get('starts', stId); } catch (e) { } }
+  if (started && started.ended) { Store.del('starts', stId).catch(() => { }); started = null; }
+  // ---- Giám sát: mỗi tab có một phiên; phát hiện bài đang mở ở tab / trình duyệt / thiết bị khác
+  const PAGE = uid(); let SESS = PAGE; try { const k = 'exsess_' + ex.id; SESS = sessionStorage.getItem(k) || PAGE; sessionStorage.setItem(k, SESS); } catch (e) { }
+  let bc = null; try { bc = real && 'BroadcastChannel' in window ? new BroadcastChannel('tt_exam') : null; } catch (e) { }
+  let other = null; // phiên khác đang làm bài này
+  if (real && bc) { other = await new Promise(res => { const t = setTimeout(() => { bc.removeEventListener('message', f); res(null); }, 450); const f = e => { const d = e.data || {}; if (d.k === 'busy' && d.ex === ex.id && d.user === ME.id && d.page !== PAGE) { clearTimeout(t); bc.removeEventListener('message', f); res('tab'); } }; bc.addEventListener('message', f); bc.postMessage({ k: 'ping', ex: ex.id, user: ME.id, page: PAGE }); }); }
+  if (real && !other && started && started.sess && started.sess !== SESS && started.hb && Date.now() - started.hb < 40000) other = 'device';
+  if (real && other && !S.oneSession) {
+    const go_ = await ask(`Bài này đang được làm ở <b>${other === 'tab' ? 'một tab khác của trình duyệt này' : 'một trình duyệt / thiết bị khác'}</b>. Chuyển sang làm tiếp ở đây? (Nơi kia sẽ tự đóng; việc chuyển được ghi lại cho giáo viên.)`, 'Làm tiếp ở đây');
+    if (!go_) { bc && bc.close(); return; }
+  }
   if (real) {
     const w = examWindow(ex);
     const resuming = !!(started || lsGet(`draft_${ex.id}_${ME.id}`));
@@ -2562,9 +2684,9 @@ async function openExam(ex, opt = {}) {
   } else if (real && draft && !started) { // bài dở chỉ có trên máy này → ghi lên máy chủ
     Store.put('starts', { id: stId, examId: ex.id, userId: ME.id, ...draft }).catch(() => { });
   }
-  let timer = null;
-  const onVis = () => { if (document.hidden && draft && !preview) { draft.tab = (draft.tab || 0) + 1; lsSet(dkey, draft); setTimeout(() => toast(`Cảnh báo: em đã rời khỏi trang làm bài (${draft.tab} lần)`, 'bad'), 300); } };
-  const close = () => { clearInterval(timer); document.removeEventListener('visibilitychange', onVis); layer.remove(); document.body.style.overflow = ''; };
+  let timer = null, fresh = false; const offs = [];
+  const on = (t, ev, f, o) => { t.addEventListener(ev, f, o); offs.push(() => t.removeEventListener(ev, f, o)); };
+  const close = () => { clearInterval(timer); offs.splice(0).forEach(f => f()); try { bc && bc.close(); } catch (e) { } if (document.fullscreenElement) document.exitFullscreen?.().catch(() => { }); layer.remove(); document.body.style.overflow = ''; };
   const parts = groupByType(ex.questions);
   if (!draft) {
     const cnt = TYPES.map(t => ex.questions.filter(q => q.type === t).length);
@@ -2575,17 +2697,18 @@ async function openExam(ex, opt = {}) {
       <li>${S.tfMode === 'linear' ? 'Câu Đúng/Sai: mỗi ý đúng được 1/4 số điểm của câu.' : 'Câu Đúng/Sai: đúng 1 ý được 10%, 2 ý 25%, 3 ý 50%, cả 4 ý 100% điểm câu.'}</li>
       <li>Câu trả lời ngắn: nhập số, dùng dấu phẩy cho số thập phân (VD: <b>-2,5</b>), phân số viết <b>3/4</b>.</li>
       ${cnt[3] ? '<li>Câu tự luận: gõ công thức trong cặp dấu $…$, ví dụ <b>$x^2-4=0$</b>.</li>' : ''}
-      <li>Không rời khỏi trang khi đang làm bài – hệ thống ghi nhận số lần rời trang.</li>${S.instant ? '<li>Đề này <b>hiện kết quả từng câu ngay</b> khi em chọn / kiểm tra.</li>' : ''}</ul>
+      ${!real ? '<li>Không rời khỏi trang khi đang làm bài – hệ thống ghi nhận số lần rời trang.</li>' : `<li style="color:var(--bad)"><b>Giám sát:</b> hệ thống ghi lại mỗi lần em chuyển tab, thu nhỏ, mở ứng dụng / cửa sổ khác${S.maxLeave ? ` – <b>rời trang quá ${S.maxLeave} lần sẽ TỰ NỘP BÀI</b> (thoát ra rồi vào lại cũng tính 1 lần)` : ''}.</li>${S.oneSession ? '<li style="color:var(--bad)"><b>Chỉ làm bài ở một nơi:</b> mở bài này ở tab khác, trình duyệt khác hoặc máy khác thì bài thi <b>bị kết thúc và tự nộp</b>.</li>' : ''}${S.fullscreen ? '<li>Bài làm ở <b>chế độ toàn màn hình</b>; thoát toàn màn hình được tính là rời trang.</li>' : ''}${S.noCopy ? '<li>Không được sao chép nội dung đề, chuột phải hay in đề.</li>' : ''}`}${S.instant ? '<li>Đề này <b>hiện kết quả từng câu ngay</b> khi em chọn / kiểm tra.</li>' : ''}</ul>
       <div class="row" style="margin-top:20px"><button class="btn" data-x>${ic('left', 16)} Quay lại</button><span class="sp"></span><button class="btn pri" id="bStart">Bắt đầu làm bài ${ic('send', 16)}</button></div></div></div>`;
     layer.querySelector('[data-x]').onclick = close;
     await new Promise(r => layer.querySelector('#bStart').onclick = r);
     const order = []; parts.forEach(p => { const ids = p.list.map(q => q.id); order.push(...(S.shuffleQ ? shuffle(ids) : ids)); });
     const optOrder = {}; ex.questions.forEach(q => { if (q.type === 'mc') { const o = q.options.map((_, i) => i); optOrder[q.id] = S.shuffleOpt ? shuffle(o) : o; } });
-    draft = { startedAt: Date.now(), answers: {}, checked: {}, order, optOrder, tab: 0 };
+    draft = { startedAt: Date.now(), answers: {}, checked: {}, order, optOrder, tab: 0 }; fresh = true;
     if (!preview) lsSet(dkey, draft);
     if (real) { try { await Store.put('starts', { id: stId, examId: ex.id, userId: ME.id, userName: ME.name, classId: ME.classId || '', ...draft }); } catch (e) { toast('Không ghi được giờ bắt đầu lên máy chủ – kiểm tra mạng', 'bad'); } }
-  } else toast('Tiếp tục bài làm đang dở');
-  document.addEventListener('visibilitychange', onVis);
+  } else if (!other) toast('Tiếp tục bài làm đang dở');
+  draft.log = draft.log || []; draft.tab = draft.tab || 0;
+  const logEv = (k, x = {}) => { draft.log.push({ t: Date.now(), k, ...x }); if (draft.log.length > 300) draft.log.splice(0, draft.log.length - 300); };
   const qmap = Object.fromEntries(ex.questions.map(q => [q.id, q]));
   draft.order = draft.order.filter(id => qmap[id]);
   const ordParts = groupByType(draft.order.map(id => qmap[id]));
@@ -2620,7 +2743,23 @@ async function openExam(ex, opt = {}) {
   };
   drawNav();
   layer.querySelector('#navg').onclick = e => { const b = e.target.closest('[data-jump]'); if (b) layer.querySelector('#q_' + CSS.escape(b.dataset.jump)).scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-  const sync = debounce(() => { if (real && !done) Store.put('starts', { id: stId, examId: ex.id, userId: ME.id, userName: ME.name, classId: ME.classId || '', ...draft }).catch(() => { }); }, 4000);
+  let wrote = false, pushing = false;
+  // Ghi bài dở lên máy chủ kèm "nhịp tim"; trước khi ghi kiểm tra xem bài có bị mở / kết thúc ở nơi khác không
+  const push = async () => {
+    if (!real || done || pushing) return; pushing = true;
+    try {
+      let cur = null; try { cur = await Store.get('starts', stId); } catch (e) { return; }
+      if (done) return;
+      if (!cur) { if (wrote) return endHere('gone'); }
+      else if (cur.ended) return endHere('ended');
+      else if (cur.kill) return submit(true, 'teacher');
+      else if (cur.sess && cur.sess !== SESS && wrote) return endHere('moved');
+      draft.sess = SESS; draft.hb = Date.now();
+      await Store.put('starts', { id: stId, examId: ex.id, userId: ME.id, userName: ME.name, classId: ME.classId || '', ...draft, nAns: draft.order.filter(answered).length, nQ: draft.order.length });
+      wrote = true;
+    } catch (e) { } finally { pushing = false; }
+  };
+  const sync = debounce(push, 4000);
   const save = () => { if (!preview) { lsSet(dkey, draft); sync(); } };
   const rer = id => replaceCard(box, qmap[id], cardHTML(qmap[id], numOf[id], 'take', ctx(id)));
   bindQ(box, {
@@ -2629,21 +2768,62 @@ async function openExam(ex, opt = {}) {
     check: id => { if (!answered(id)) return toast('Em chưa trả lời câu này'); draft.checked[id] = true; save(); rer(id); drawNav(); }
   });
   let done = false;
-  const submit = async auto => {
-    if (done) return;
+  const submit = async (auto, reason) => {
+    if (done) return; if (auto && !reason) reason = 'time'; if (reason && reason !== 'time') logEv('end', { r: reason });
     if (!auto) { const un = draft.order.filter(id => !answered(id)).length; if (!await ask(un ? `Em còn <b>${un}</b> câu chưa trả lời. Em vẫn muốn nộp bài?` : 'Em chắc chắn muốn nộp bài?', 'Nộp bài')) return; }
     done = true; clearInterval(timer);
     const R = gradeAll(S, ex.questions, draft.answers, {});
-    const sub = { id: uid(), examId: ex.id, examTitle: ex.title, grade: ex.grade, kind: ex.kind, seriesId: ex.seriesId || '', userId: ME.id, userName: ME.name, classId: ME.classId || '', startedAt: draft.startedAt, submittedAt: Date.now(), answers: draft.answers, order: draft.order, optOrder: draft.optOrder, tab: draft.tab || 0, auto: !!auto, essay: {}, ...R, snap: { id: ex.id, title: ex.title, grade: ex.grade, kind: ex.kind, questions: ex.questions, settings: S } };
+    const sub = { id: uid(), examId: ex.id, examTitle: ex.title, grade: ex.grade, kind: ex.kind, seriesId: ex.seriesId || '', userId: ME.id, userName: ME.name, classId: ME.classId || '', startedAt: draft.startedAt, submittedAt: Date.now(), answers: draft.answers, order: draft.order, optOrder: draft.optOrder, tab: draft.tab || 0, auto: !!auto, endReason: auto ? reason : '', log: draft.log || [], essay: {}, ...R, snap: { id: ex.id, title: ex.title, grade: ex.grade, kind: ex.kind, questions: ex.questions, settings: S } };
     if (preview) { TEMP_SUB = sub; close(); go('result', { temp: 1 }); return; }
     try { await Store.put('submissions', sub); } catch (e) { done = false; toast('Lỗi lưu bài: ' + e.message, 'bad'); return; }
-    lsDel(dkey); if (real) Store.del('starts', stId).catch(() => { }); close();
-    if (auto) modal(`<h3>${ic('clock', 20)} Hết giờ làm bài</h3><p>Đã hết <b>${S.duration} phút</b>. Hệ thống đã tự động nộp bài của em${R.pending ? '' : ''}.</p><div class="mact"><button class="btn pri" data-close>Xem kết quả</button></div>`);
+    lsDel(dkey);
+    if (real) { if (reason === 'multi') Store.put('starts', { id: stId, examId: ex.id, userId: ME.id, ended: { at: Date.now(), subId: sub.id, reason } }).catch(() => { }); else Store.del('starts', stId).catch(() => { }); }
+    try { bc && bc.postMessage({ k: 'ended', ex: ex.id, user: ME.id, page: PAGE, reason }); } catch (e) { }
+    close();
+    if (auto && reason === 'time') modal(`<h3>${ic('clock', 20)} Hết giờ làm bài</h3><p>Đã hết <b>${S.duration} phút</b>. Hệ thống đã tự động nộp bài của em${R.pending ? '' : ''}.</p><div class="mact"><button class="btn pri" data-close>Xem kết quả</button></div>`);
+    else if (auto) modal(`<h3 style="color:var(--bad)">${ic('x', 20)} Bài thi đã bị kết thúc</h3><p><b>${esc(END_REASON[reason] || '')}</b>.</p>${reason === 'leave' ? `<p>Em đã rời khỏi trang làm bài <b>${draft.tab} lần</b> (cho phép tối đa ${S.maxLeave} lần).</p>` : reason === 'multi' ? '<p>Theo quy định của bài kiểm tra, bài chỉ được làm ở <b>một tab, một trình duyệt, một thiết bị</b>.</p>' : ''}<p class="small muted">Bài làm đến thời điểm này đã được nộp và chấm. Giáo viên xem được toàn bộ nhật kí giám sát.</p><div class="mact"><button class="btn pri" data-close>Xem kết quả</button></div>`);
     else toast('Nộp bài thành công!', 'ok');
     go('result', { id: sub.id });
   };
   layer.querySelector('#bSub').onclick = () => submit(false); layer.querySelector('#bSub2').onclick = () => submit(false);
-  layer.querySelector('[data-x]').onclick = async () => { if (preview || await ask('Thoát khỏi phòng thi? Bài làm được lưu tạm trên máy này và <b>thời gian vẫn tiếp tục tính</b>.', 'Thoát')) close(); };
+  layer.querySelector('[data-x]').onclick = async () => { if (preview || await ask(`Thoát khỏi phòng thi? Bài làm được lưu tạm và <b>thời gian vẫn tiếp tục tính</b>.${real && S.maxLeave ? ' <b>Vào lại bài được tính là một lần rời trang.</b>' : ''}`, 'Thoát')) { if (real) { done = true; draft.hb = 0; lsSet(dkey, draft); Store.put('starts', { id: stId, examId: ex.id, userId: ME.id, userName: ME.name, classId: ME.classId || '', ...draft }).catch(() => { }); } close(); } };
+  // ================= GIÁM SÁT KHI LÀM BÀI =================
+  const endHere = why => { // phiên này bị đóng vì bài đã được mở / nộp ở nơi khác
+    if (done) return; done = true; close();
+    const strict = !!S.oneSession;
+    modal(`<h3 style="color:var(--bad)">${ic('x', 20)} ${why === 'moved' && !strict ? 'Bài làm đã chuyển sang nơi khác' : 'Bài thi đã kết thúc'}</h3><p>${why === 'moved' ? (strict ? 'Em đã mở bài này ở <b>tab / trình duyệt / thiết bị khác</b>. Theo quy định, bài thi bị <b>kết thúc và tự nộp</b>.' : 'Em đã mở bài này ở tab / trình duyệt / thiết bị khác – phiên làm bài ở đây được đóng lại để tránh ghi đè.') : why === 'ended' ? 'Bài thi đã bị <b>kết thúc và tự nộp</b> vì em mở bài ở tab / trình duyệt / thiết bị khác.' : 'Bài làm này đã được nộp ở nơi khác hoặc giáo viên đã huỷ lượt làm.'}</p><div class="mact"><button class="btn pri" data-close>Đã hiểu</button></div>`);
+    go(ME.role === 'student' ? 'tests' : 'home');
+  };
+  if (real) {
+    const G = { max: Math.max(0, +S.maxLeave || 0), fs: !!S.fullscreen && !!document.documentElement.requestFullscreen, nc: !!S.noCopy };
+    let away = null, warnM = null;
+    const warnBack = () => {
+      if (done) return; warnM && warnM.remove();
+      const left = G.max ? G.max - draft.tab : null;
+      warnM = modal(`<h3 style="color:var(--bad)">${ic('x', 20)} Cảnh báo rời khỏi trang làm bài</h3><p>Em vừa rời khỏi trang làm bài (<b>lần ${draft.tab}</b>). Hệ thống đã ghi lại thời điểm và thời gian rời trang, giáo viên sẽ nhìn thấy.</p>${G.max ? `<p style="font-weight:700;color:var(--bad)">${left > 0 ? `Em chỉ còn được rời trang ${left} lần nữa. Lần thứ ${G.max + 1} hệ thống sẽ TỰ NỘP BÀI.` : 'Lần rời trang tiếp theo hệ thống sẽ TỰ NỘP BÀI.'}</p>` : ''}<div class="mact"><button class="btn pri" data-close>Em đã hiểu</button></div>`);
+    };
+    const countLeave = () => { if (!away || away.counted || done) return; away.counted = true; draft.tab++; logEv(away.k); away.li = draft.log.length - 1; save(); if (G.max && draft.tab > G.max) submit(true, 'leave'); };
+    const leaveStart = k => { if (done) return; if (away) { if (!away.counted && k !== 'blur') { clearTimeout(away.tm); away.k = k; countLeave(); } return; } away = { t: Date.now(), k }; if (k === 'blur') away.tm = setTimeout(countLeave, 2500); else countLeave(); };
+    const leaveEnd = () => { if (!away || done) return; clearTimeout(away.tm); const a = away; away = null; if (G.fs && !document.fullscreenElement) { showFs(); } if (a.counted) { const e = draft.log[a.li]; if (e) e.d = Math.round((Date.now() - a.t) / 1000); save(); warnBack(); } };
+    on(document, 'visibilitychange', () => document.hidden ? leaveStart('tab') : (document.hasFocus() && leaveEnd()));
+    on(window, 'blur', () => setTimeout(() => { if (!document.hasFocus()) leaveStart(document.hidden ? 'tab' : 'blur'); }, 60));
+    on(window, 'focus', () => { if (!document.hidden) leaveEnd(); });
+    // Toàn màn hình (máy tính, Android); iPhone không hỗ trợ nên bỏ qua
+    let fsBox = null;
+    const showFs = () => { if (fsBox || done) return; fsBox = document.createElement('div'); fsBox.className = 'fsgate'; fsBox.innerHTML = `<div class="card"><h3>${ic('shield', 22)} Bài kiểm tra yêu cầu chế độ toàn màn hình</h3><p>Bấm nút dưới đây để tiếp tục làm bài. Mỗi lần thoát toàn màn hình được tính là một lần rời trang.</p><button class="btn pri">Vào toàn màn hình & làm tiếp</button></div>`; layer.appendChild(fsBox); fsBox.querySelector('button').onclick = () => document.documentElement.requestFullscreen().then(() => { fsBox?.remove(); fsBox = null; leaveEnd(); }).catch(() => toast('Trình duyệt không cho phép toàn màn hình', 'bad')); };
+    if (G.fs) { on(document, 'fullscreenchange', () => { if (!document.fullscreenElement && !done) { leaveStart('fs'); showFs(); } }); if (!document.fullscreenElement) { document.documentElement.requestFullscreen().catch(() => showFs()); } }
+    if (G.nc) { layer.classList.add('nocopy'); const blk = e => { if (e.target.closest && e.target.closest('input,textarea')) return; e.preventDefault(); if (e.type !== 'selectstart') { logEv('copy'); toast('Bài kiểm tra này không cho phép sao chép / chuột phải', 'bad'); } }; ['copy', 'cut', 'contextmenu', 'selectstart'].forEach(t => on(layer, t, blk)); on(window, 'keydown', e => { if ((e.ctrlKey || e.metaKey) && /^[pcsu]$/i.test(e.key) && !(e.target.closest && e.target.closest('input,textarea') && /^c$/i.test(e.key))) { e.preventDefault(); logEv('copy'); } }); }
+    // Một bài – một nơi làm
+    if (bc) on(bc, 'message', e => { const d = e.data || {}; if (d.ex !== ex.id || d.user !== ME.id || d.page === PAGE || done) return; if (d.k === 'ping') bc.postMessage({ k: 'busy', ex: ex.id, user: ME.id, page: PAGE }); else if (d.k === 'take') endHere('moved'); else if (d.k === 'ended') endHere('ended'); });
+    if (other) { logEv(S.oneSession ? 'multi' : 'move', { w: other }); try { bc && bc.postMessage({ k: 'take', ex: ex.id, user: ME.id, page: PAGE }); } catch (e) { } }
+    else if (!fresh) { /* vào lại bài đang làm dở (tải lại trang, đóng rồi mở lại…) */ logEv('reenter'); if (G.max) { draft.tab++; save(); if (draft.tab > G.max) { setTimeout(() => submit(true, 'leave'), 300); } else setTimeout(warnBack, 400); } }
+    draft.sess = SESS; draft.hb = Date.now(); lsSet(dkey, draft);
+    if (other && S.oneSession) { // mở bài ở nơi thứ hai → kết thúc bài thi ngay
+      try { await Store.put('starts', { id: stId, examId: ex.id, userId: ME.id, userName: ME.name, classId: ME.classId || '', ...draft }); } catch (e) { }
+      wrote = true; setTimeout(() => submit(true, 'multi'), 200);
+    } else { await push(); }
+    const hbT = setInterval(push, 12000); offs.push(() => clearInterval(hbT));
+  }
   const tm = layer.querySelector('#tm'); const tms = tm.querySelector('span');
   const tick = () => {
     const now = Date.now();
@@ -2676,9 +2856,10 @@ VIEWS.result = async (el, p) => {
   el.innerHTML = `<div class="pagebar">${back}<span class="sp"></span>${p.temp ? '<span class="pill warn">Kết quả xem thử – không lưu</span>' : ''}<button class="btn sm" onclick="window.print()">${ic('download', 15)} In / PDF</button></div>
   <div class="card"><div class="res-head">${sh.score && !sub.pending ? ringSVG(sub.score, sub.outOf) : `<div class="ring"><div class="rv"><div>${ic(sub.pending && sh.score ? 'clock' : 'check', 54)}<small>${sub.pending && sh.score ? 'Chờ chấm tự luận' : 'Đã nộp bài'}</small></div></div></div>`}
     <div style="flex:1;min-width:260px"><h2 style="margin:0 0 4px">${esc(sub.examTitle)}</h2><p class="muted" style="margin:0 0 14px">${esc(sub.userName)}${staff && sub.classId ? '' : ''} · Toán ${ex.grade}</p>
-    <div class="kv">${sh.score ? `<div><span>Điểm</span><b>${fmtNum(sub.score)} / ${fmtNum(sub.outOf)}</b></div>` : ''}${sh.wrong && sub.nAuto ? `<div><span>Câu trắc nghiệm đúng hoàn toàn</span><b>${sub.nRight} / ${sub.nAuto}</b></div>` : ''}<div><span>Thời gian làm</span><b>${fmtDur(sub.submittedAt - sub.startedAt)}</b></div><div><span>Nộp lúc</span><b>${fmtDate(sub.submittedAt)}</b></div>${staff ? `<div><span>Rời trang</span><b style="color:${sub.tab ? 'var(--bad)' : 'inherit'}">${sub.tab || 0} lần</b></div>${sub.auto ? '<div><span>Hình thức</span><b>Tự nộp khi hết giờ</b></div>' : ''}` : ''}</div>
+    <div class="kv">${sh.score ? `<div><span>Điểm</span><b>${fmtNum(sub.score)} / ${fmtNum(sub.outOf)}</b></div>` : ''}${sh.wrong && sub.nAuto ? `<div><span>Câu trắc nghiệm đúng hoàn toàn</span><b>${sub.nRight} / ${sub.nAuto}</b></div>` : ''}<div><span>Thời gian làm</span><b>${fmtDur(sub.submittedAt - sub.startedAt)}</b></div><div><span>Nộp lúc</span><b>${fmtDate(sub.submittedAt)}</b></div>${staff ? `<div><span>Rời trang</span><b style="color:${sub.tab ? 'var(--bad)' : 'inherit'}">${sub.tab || 0} lần</b></div>${sub.auto ? `<div><span>Hình thức</span><b style="color:${sub.endReason && sub.endReason !== 'time' ? 'var(--bad)' : 'inherit'}">${esc(END_REASON[sub.endReason] || 'Tự nộp khi hết giờ')}</b></div>` : ''}` : (sub.endReason && sub.endReason !== 'time' ? `<div><span>Hình thức</span><b style="color:var(--bad)">${esc(END_REASON[sub.endReason])}</b></div>` : '')}</div>
     ${!rel ? `<div class="warnbox" style="margin-top:14px">Giáo viên sẽ công bố kết quả sau khi hết hạn làm bài${realEx && isFinite(examWindow(realEx).e) ? ` (${fmtDate(examWindow(realEx).e)})` : ''}.</div>` : ''}
     ${sub.pending && sh.score ? `<div class="warnbox" style="margin-top:14px">Phần tự luận đang chờ giáo viên chấm – điểm hiện tại mới gồm phần trắc nghiệm (${fmtNum(sub.score)}/${fmtNum(sub.outOf)}).</div>` : ''}</div></div></div>
+  ${staff && !p.temp && (sub.tab || sub.endReason && sub.endReason !== 'time' || (sub.log || []).length) ? `<div class="card gap guardbox"><b>${ic('shield', 16)} Nhật kí giám sát</b>${sub.endReason && sub.endReason !== 'time' ? ` <span class="pill bad">${esc(END_REASON[sub.endReason] || '')}</span>` : ''} <span class="small muted">· Rời trang ${sub.tab || 0} lần</span><ol class="guardlog">${(sub.log || []).map(e => `<li>${new Date(e.t).toLocaleTimeString('vi-VN')} – ${esc(LOG_NAME[e.k] || (e.k === 'end' ? 'Kết thúc: ' + (END_REASON[e.r] || '') : e.k))}${e.d != null ? ` <b>(${fmtDur(e.d * 1000)})</b>` : ''}${e.w ? ` <span class="muted">(${e.w === 'tab' ? 'tab khác' : 'trình duyệt / thiết bị khác'})</span>` : ''}</li>`).join('') || '<li class="muted">Không có chi tiết (bài nộp từ phiên bản cũ)</li>'}</ol></div>` : ''}
   ${staff && nEs && !p.temp ? `<div class="card gap" style="background:#fffaf0"><div class="row"><b>${ic('edit')} Chấm tự luận:</b> <span class="small muted">Nhập điểm cho từng câu tự luận bên dưới rồi bấm lưu.</span><span class="sp"></span><button class="btn pri" id="bEs">${ic('check', 16)} Lưu điểm tự luận</button></div></div>` : ''}
   <div id="rv" class="gap">${(sh.wrong || sh.key || sh.expl) ? parts.map((pt, pi) => `<h2 class="part">PHẦN ${ROMAN[pi]}. ${PART_NAME[pt.type].toUpperCase()}</h2>` + pt.list.map((q, i) => {
     const g = sub.detail[q.id] || {}; let badge = '';
@@ -2829,7 +3010,7 @@ function previewHTML(qs, set) {
 
 VIEWS.examEdit = async (el, p) => {
   let ex = p.id ? await Store.get('exams', p.id) : null;
-  if (!ex) ex = { id: uid(), title: '', grade: +(p.grade || 9), kind: 'class', source: 'teacher', desc: '', src: '', questions: [], settings: clone(DEF_SET), classes: [], published: true, createdBy: ME.id, createdByName: ME.name, createdAt: Date.now(), isNew: true };
+  if (!ex) ex = { id: uid(), title: '', grade: +(p.grade || 9), kind: 'class', source: 'teacher', desc: '', src: '', questions: [], settings: { ...clone(DEF_SET), ...GUARD.std }, classes: [], published: true, createdBy: ME.id, createdByName: ME.name, createdAt: Date.now(), isNew: true };
   ex.settings = { ...clone(DEF_SET), ...ex.settings, pts: { ...DEF_SET.pts, ...(ex.settings?.pts || {}) } };
   if (!ex.src && ex.questions.length) ex.src = ex.questions.map((q, i) => qToText(q, i + 1)).join('\n');
   const S = ex.settings; const classes = await myClasses(); const bank = await Store.all('bank'); let MXLIST = await Store.all('matrices'); let MX = ex.matrix ? clone(ex.matrix) : newMatrix(ex.grade);
@@ -2847,6 +3028,10 @@ VIEWS.examEdit = async (el, p) => {
       <div class="row"><div class="fld"><label>Mở từ (giờ bắt đầu thi)</label><input class="inp" type="datetime-local" data-t="start" value="${S.start || ''}"></div><div class="fld"><label>Hạn chót</label><input class="inp" type="datetime-local" data-t="end" value="${S.end || ''}"></div><div class="fld" style="max-width:170px"><label>Vào muộn tối đa (phút)</label><input class="inp" type="number" min="0" data-n="lateMin" value="${S.lateMin ?? 15}"></div></div>
       <div class="small muted" id="eLate" style="margin:-6px 0 10px"></div>
       <div class="grid2" style="gap:4px 18px">${tgl('shuffleQ', 'Đảo thứ tự câu (trong từng phần)')}${tgl('shuffleOpt', 'Đảo phương án A, B, C, D')}${tgl('instant', 'Cho xem đúng/sai từng câu khi làm (câu đã bấm “Kiểm tra” sẽ khoá)')}${tgl('scale10', 'Quy điểm về thang 10')}</div>
+      <div class="guardbox"><div class="row" style="margin-bottom:6px"><b>${ic('shield', 16)} Giám sát chống gian lận</b><span class="sp"></span><select class="inp" id="eGuard" style="width:auto;padding:4px 8px"><option value="">Chọn nhanh…</option>${['off', 'std', 'strict'].map(k => `<option value="${k}">${GUARD_NAME[k]}</option>`).join('')}</select></div>
+        <div class="row"><div class="fld" style="max-width:260px"><label>Số lần rời trang tối đa (0 = chỉ ghi nhận)</label><input class="inp" type="number" min="0" data-n="maxLeave" value="${S.maxLeave || 0}"></div></div>
+        <div class="grid2" style="gap:4px 18px">${tgl('oneSession', 'Chỉ làm ở 1 nơi – mở thêm tab / trình duyệt / thiết bị khác thì tự kết thúc bài')}${tgl('fullscreen', 'Bắt buộc toàn màn hình (máy tính, Android)')}${tgl('noCopy', 'Chặn sao chép, chuột phải, in đề')}</div>
+        <div class="small muted" id="eGuardTx"></div></div>
       <div class="small" style="font-weight:700;margin:12px 0 2px">Sau khi nộp bài, học sinh được xem:</div>
       <div class="grid2" style="gap:4px 18px">${tgl('showScore', 'Điểm số')}${tgl('showWrong', 'Câu sai, ý sai')}${tgl('showAnswer', 'Đáp án đúng')}${tgl('showExplain', 'Lời giải chi tiết')}</div>
       <div class="row" style="margin-top:10px"><div class="fld"><label>Thời điểm công bố</label><select class="inp" id="eRel"><option value="now" ${S.release !== 'after' ? 'selected' : ''}>Ngay khi nộp bài</option><option value="after" ${S.release === 'after' ? 'selected' : ''}>Sau khi hết hạn chót</option></select></div><div class="fld"><label>Chấm câu Đúng/Sai</label><select class="inp" id="eTf"><option value="ladder" ${S.tfMode !== 'linear' ? 'selected' : ''}>Theo bậc: 1 ý 10% · 2 ý 25% · 3 ý 50% · 4 ý 100%</option><option value="linear" ${S.tfMode === 'linear' ? 'selected' : ''}>Theo từng ý (mỗi ý đúng = 1/4 điểm câu)</option></select></div></div>
@@ -2882,11 +3067,13 @@ VIEWS.examEdit = async (el, p) => {
     const li = lateInfo({ settings: S });
     $('#eLate').innerHTML = !(S.lateMin > 0) ? 'Không giới hạn giờ vào thi.' : li ? `⏱ Học sinh phải bắt đầu trước <b>${fmtDate(li.cutoff)}</b> (muộn tối đa ${S.lateMin} phút); vào sau sẽ không được làm bài. Mỗi em được làm đủ <b>${S.duration || '∞'} phút</b> tính từ lúc em bấm “Bắt đầu”.` : '<span style="color:#a35a00">⚠ Hãy đặt “Mở từ” (giờ bắt đầu thi) để áp dụng giới hạn vào muộn.</span>';
     $('#eTotal').textContent = `Tổng điểm thô: ${fmtNum(tot)}${S.scale10 ? ' → quy về thang 10' : ''}`;
+    $('#eGuardTx').innerHTML = `Mỗi lần học sinh chuyển tab, thu nhỏ trình duyệt, mở ứng dụng / cửa sổ khác đều được ghi lại (thời điểm, số giây). ${S.maxLeave ? `<b>Rời trang lần thứ ${S.maxLeave + 1} → tự nộp bài.</b>` : 'Không tự nộp khi rời trang.'} ${S.oneSession ? '<b>Mở bài ở nơi thứ hai → kết thúc bài thi.</b>' : 'Mở ở nơi khác: hỏi học sinh và chuyển bài sang nơi mới (ghi nhật kí).'}`;
     const bad = parsed.map((q, i) => [i, qWarnings(q)]).filter(x => x[1].length);
     $('#warns').innerHTML = bad.length ? `<div class="warnbox">⚠ ${bad.length} câu cần kiểm tra: ${bad.slice(0, 6).map(([i, w]) => `Câu ${i + 1} (${esc(w.join(', '))})`).join('; ')}${bad.length > 6 ? '…' : ''}</div>` : '';
   };
   attachEditor(ta, refresh); refresh();
   el.addEventListener('change', e => { if (e.target.matches('[data-s],[data-n],[data-pt],#eRel,#eTf')) refresh(); });
+  $('#eGuard').onchange = e => { const g = GUARD[e.target.value]; if (!g) return; $$('[data-s]', el).forEach(i => { if (i.dataset.s in g) i.checked = g[i.dataset.s]; }); $('[data-n="maxLeave"]', el).value = g.maxLeave; e.target.value = ''; refresh(); };
   const kindUpd = () => $('#clsBox').classList.toggle('hide', $('#eKind').value !== 'class'); $('#eKind').onchange = kindUpd; kindUpd();
   $('#bHelp').onclick = helpFormat;
   $('#bAuto').onclick = () => { ta.value = autoLatex(ta.value); refresh(); toast('Đã chuẩn hoá ký hiệu Toán sang LaTeX', 'ok'); };
@@ -3114,7 +3301,7 @@ async function exportResultsXlsx(ex, subsAll, users, classes, myCls, o) {
     if (co.wrongList) v.push(QS.map((q, k) => x.qi[k].st === 'wrong' ? `${k + 1}` : x.qi[k].st === 'partial' ? `${k + 1}${q.type === 'tf' ? `(${x.qi[k].k}/${x.qi[k].n} ý)` : '(một phần)'}` : '').filter(Boolean).join(', '));
     if (co.blankList) v.push(QS.map((q, k) => x.qi[k].st === 'blank' ? k + 1 : '').filter(Boolean).join(', '));
     if (co.rank) v.push(rankOf(x.v)); if (co.place) v.push(x.place); if (co.time) v.push(fmtDur(s.submittedAt - s.startedAt)); if (co.tab) v.push(s.tab || 0); if (co.tries) v.push(x.tries); if (co.at) v.push(new Date(s.submittedAt).toLocaleString('vi-VN'));
-    v.push(s.pending ? 'Còn câu tự luận chờ chấm' : (s.tab >= 3 ? 'Rời trang nhiều lần' : ''));
+    v.push([s.endReason && s.endReason !== 'time' ? END_REASON[s.endReason] : '', s.pending ? 'Còn câu tự luận chờ chấm' : '', !s.endReason && s.tab >= 3 ? 'Rời trang nhiều lần' : ''].filter(Boolean).join('; '));
     const row = ws.getRow(r); v.forEach((val, k) => { const c = row.getCell(k + 1); c.value = val; if (k !== 1 && cols[k][0] !== 'Sai câu' && cols[k][0] !== 'Bỏ trống câu' && cols[k][0] !== 'Ghi chú') c.alignment = { horizontal: 'center' }; else c.alignment = { wrapText: true }; bodyCell(c, i); });
     const ci = cols.findIndex(c => c[0] === 'Điểm (10)'); if (ci >= 0 && x.v != null) { const c = row.getCell(ci + 1); c.font = { bold: true, color: { argb: x.v >= 8 ? C.okTx : x.v < 5 ? C.badTx : 'FF1E293B' } }; c.numFmt = '0.00'; if (x.v < 5) c.fill = fill(C.bad); else if (x.v >= 8) c.fill = fill(C.ok); }
     const ri2 = cols.findIndex(c => c[0] === 'Xếp loại'); if (ri2 >= 0) row.getCell(ri2 + 1).font = { bold: true, color: { argb: x.v >= 8 ? C.okTx : x.v != null && x.v < 5 ? C.badTx : 'FF334155' } };
@@ -3197,10 +3384,11 @@ VIEWS.examResults = async (el, p) => {
   const items = ex.questions.map((q, i) => { const ds = L.map(s => s.detail?.[q.id]).filter(Boolean); let r; if (q.type === 'es') { const g = ds.filter(d => d.score != null); r = g.length ? g.reduce((t, d) => t + d.score / d.max, 0) / g.length : null; } else r = ds.length ? ds.filter(d => d.correct).length / ds.length : null; return { q, i, r }; });
   el.innerHTML = `<div class="pagebar"><button class="btn ghost" data-go="exams">${ic('left', 16)} Danh sách đề</button><h2 style="font-size:19px">${esc(ex.title)}</h2><span class="sp"></span><button class="btn" id="bRegrade" title="Chấm lại toàn bộ theo đáp án hiện tại của đề">${ic('refresh', 16)} Chấm lại</button><button class="btn pri" id="bXls">${ic('download', 16)} Xuất Excel thống kê</button><button class="btn ghost sm" id="bCsv" title="Bảng điểm đơn giản dạng CSV">CSV</button><button class="btn" data-go="examEdit" data-p="${P({ id: ex.id })}">${ic('edit', 16)} Sửa đề</button></div>
   <div class="stats" style="margin-top:0"><div class="stat"><div class="k">Đã nộp</div><div class="v">${L.length}${ex.kind === 'class' ? `<small> / ${L.length + notDone.length}</small>` : ''}</div></div><div class="stat"><div class="k">Điểm trung bình (thang 10)</div><div class="v">${avg == null ? '—' : fmtNum(avg)}</div></div><div class="stat"><div class="k">Cao nhất / thấp nhất</div><div class="v">${sc.length ? fmtNum(Math.max(...sc)) + ' / ' + fmtNum(Math.min(...sc)) : '—'}</div></div><div class="stat"><div class="k">Chờ chấm tự luận</div><div class="v">${L.filter(s => s.pending).length}</div></div></div>
+  <div class="card gap guardbox" id="liveMon" style="background:#fff"></div>
   <div class="grid2 gap"><div class="card"><h3>${ic('chart')} Phổ điểm (thang 10)</h3><div class="hist">${bins.map((b, i) => `<div><em>${b || ''}</em><i style="height:${b / mx * 100}%"></i>${i}–${i + 1}</div>`).join('')}</div></div>
   <div class="card"><h3>${ic('target')} Tỉ lệ làm đúng theo câu</h3><div style="max-height:200px;overflow:auto">${items.map(({ q, i, r }) => `<div class="ibar"><span style="width:92px" class="small"><b>Câu ${i + 1}</b> <span class="muted">${{ mc: 'TN', tf: 'ĐS', sa: 'TLN', es: 'TL' }[q.type]}</span></span><div class="bar"><i style="width:${(r || 0) * 100}%;background:${r == null ? '#ccc' : r >= .7 ? 'var(--ok)' : r >= .4 ? 'var(--acc)' : 'var(--bad)'}"></i></div><span style="width:44px;text-align:right" class="small">${r == null ? '—' : Math.round(r * 100) + '%'}</span></div>`).join('')}</div></div></div>
   <div class="card gap" style="padding:0"><div class="tblwrap" style="border:0"><table class="tbl"><thead><tr><th>#</th><th>Học sinh</th><th>Lớp</th><th>Điểm</th><th>Đúng / sai / trống</th><th>Sai câu</th><th>Thời gian</th><th>Rời trang</th><th>Nộp lúc</th><th></th></tr></thead><tbody>
-  ${subs.length ? subs.map((s, i) => `<tr ${latest[s.userId] !== s ? 'style="opacity:.6"' : ''}><td>${i + 1}</td><td><b>${esc(s.userName)}</b>${latest[s.userId] !== s ? ' <span class="pill xs">lượt cũ</span>' : ''}</td><td>${esc(cname(s.classId))}</td><td>${s.pending ? `<span class="pill warn">${fmtNum(s.score)} + TL</span>` : `<b>${fmtNum(s.score)}</b>/${fmtNum(s.outOf)}`}</td>${(() => { const qi = ex.questions.map(q => subQInfo(s, q)); const w = ex.questions.map((q, k) => qi[k].st === 'wrong' || qi[k].st === 'partial' ? k + 1 : '').filter(Boolean); return `<td class="small"><span style="color:var(--ok);font-weight:700">${qi.filter(z => z.st === 'right').length}</span> / <span style="color:var(--bad);font-weight:700">${w.length}</span> / <span class="muted">${qi.filter(z => z.st === 'blank').length}</span></td><td class="small" style="max-width:180px">${w.length ? w.join(', ') : '—'}</td>`; })()}<td>${fmtDur(s.submittedAt - s.startedAt)}</td><td>${s.tab ? `<span class="pill bad">${s.tab}</span>` : '0'}</td><td class="small">${fmtDate(s.submittedAt)}</td><td><button class="btn sm ${s.pending ? 'pri' : ''}" data-go="result" data-p="${P({ id: s.id })}">${s.pending ? 'Chấm' : 'Xem'}</button> <button class="btn sm danger" data-delsub="${s.id}" title="Xoá bài nộp (cho làm lại)">${ic('trash', 14)}</button></td></tr>`).join('') : `<tr><td colspan="9" class="center muted" style="padding:30px">Chưa có bài nộp</td></tr>`}
+  ${subs.length ? subs.map((s, i) => `<tr ${latest[s.userId] !== s ? 'style="opacity:.6"' : ''}><td>${i + 1}</td><td><b>${esc(s.userName)}</b>${latest[s.userId] !== s ? ' <span class="pill xs">lượt cũ</span>' : ''}</td><td>${esc(cname(s.classId))}</td><td>${s.pending ? `<span class="pill warn">${fmtNum(s.score)} + TL</span>` : `<b>${fmtNum(s.score)}</b>/${fmtNum(s.outOf)}`}</td>${(() => { const qi = ex.questions.map(q => subQInfo(s, q)); const w = ex.questions.map((q, k) => qi[k].st === 'wrong' || qi[k].st === 'partial' ? k + 1 : '').filter(Boolean); return `<td class="small"><span style="color:var(--ok);font-weight:700">${qi.filter(z => z.st === 'right').length}</span> / <span style="color:var(--bad);font-weight:700">${w.length}</span> / <span class="muted">${qi.filter(z => z.st === 'blank').length}</span></td><td class="small" style="max-width:180px">${w.length ? w.join(', ') : '—'}</td>`; })()}<td>${fmtDur(s.submittedAt - s.startedAt)}</td><td>${s.tab ? `<span class="pill bad" title="${esc(guardLogText(s))}">${s.tab}</span>` : '0'}${s.endReason && s.endReason !== 'time' ? ` <span class="pill bad xs" title="${esc(END_REASON[s.endReason] || '')}">${s.endReason === 'multi' ? 'Mở 2 nơi' : s.endReason === 'teacher' ? 'GV kết thúc' : 'Tự nộp'}</span>` : ''}</td><td class="small">${fmtDate(s.submittedAt)}</td><td><button class="btn sm ${s.pending ? 'pri' : ''}" data-go="result" data-p="${P({ id: s.id })}">${s.pending ? 'Chấm' : 'Xem'}</button> <button class="btn sm danger" data-delsub="${s.id}" title="Xoá bài nộp (cho làm lại)">${ic('trash', 14)}</button></td></tr>`).join('') : `<tr><td colspan="9" class="center muted" style="padding:30px">Chưa có bài nộp</td></tr>`}
   ${notDone.map(u => `<tr style="background:#fffaf3"><td></td><td>${esc(u.name)}</td><td>${esc(cname(u.classId))}</td><td colspan="7"><span class="pill warn">Chưa làm bài</span></td></tr>`).join('')}</tbody></table></div></div>`;
   $('#bXls').onclick = () => exportResultsModal(ex, subsAll, users, classes, myCls);
   $('#bCsv').onclick = () => {
@@ -3209,6 +3397,18 @@ VIEWS.examResults = async (el, p) => {
     notDone.forEach(u => rows.push(['', u.name, cname(u.classId), '', '', '', '', '', '', '', 'Chưa làm bài']));
     download(`Ket_qua_${noAcc(ex.title).replace(/[^\w]+/g, '_')}.csv`, '﻿' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n'), 'text/csv;charset=utf-8');
   };
+  // ---- Giám sát trực tiếp: học sinh đang làm bài (cập nhật mỗi 10 giây)
+  const mon = $('#liveMon'); const GS = { ...DEF_SET, ...(ex.settings || {}) };
+  const drawMon = async () => {
+    if (!mon.isConnected) return clearInterval(monT);
+    let st = []; try { st = (await Store.all('starts')).filter(x => x.examId === ex.id && !x.ended && visible(x.userId)); } catch (e) { }
+    const now = Date.now(); st.sort((a, b) => (b.tab || 0) - (a.tab || 0) || String(a.userName).localeCompare(String(b.userName), 'vi'));
+    const lastEv = x => { const e = (x.log || []).filter(e => LOG_NAME[e.k]).pop(); return e ? `${new Date(e.t).toLocaleTimeString('vi-VN')} ${LOG_NAME[e.k]}` : '—'; };
+    mon.innerHTML = `<div class="row"><b>${ic('shield', 16)} Giám sát trực tiếp</b><span class="pill ${st.length ? 'pri' : ''}">${st.length} em đang làm</span><span class="small muted">${GS.maxLeave ? `Tự nộp khi rời trang quá ${GS.maxLeave} lần` : 'Chỉ ghi nhận rời trang'}${GS.oneSession ? ' · 1 nơi làm bài' : ''}${GS.fullscreen ? ' · toàn màn hình' : ''}${GS.noCopy ? ' · chặn sao chép' : ''}</span><span class="sp"></span><span class="small muted">Tự cập nhật mỗi 10 giây</span></div>
+      ${st.length ? `<div class="tblwrap" style="margin-top:8px"><table class="tbl"><thead><tr><th>Học sinh</th><th>Lớp</th><th>Trạng thái</th><th>Đã làm</th><th>Còn lại</th><th>Rời trang</th><th>Sự kiện gần nhất</th><th></th></tr></thead><tbody>${st.map(x => { const on = x.hb && now - x.hb < 40000; const endAt = GS.duration ? x.startedAt + GS.duration * 60000 : null; return `<tr><td><b>${esc(x.userName || '')}</b></td><td>${esc(cname(x.classId))}</td><td>${x.kill ? '<span class="pill warn">Đang kết thúc…</span>' : on ? '<span class="pill ok">● Trực tuyến</span>' : '<span class="pill">Mất kết nối / đã thoát</span>'}</td><td>${x.nQ ? `${x.nAns || 0}/${x.nQ}` : '—'}</td><td>${endAt ? (endAt > now ? fmtDur(endAt - now) : 'hết giờ') : '—'}</td><td>${x.tab ? `<span class="pill bad" title="${esc(guardLogText(x))}">${x.tab}</span>` : '0'}</td><td class="small">${esc(lastEv(x))}</td><td>${x.kill ? '' : `<button class="btn sm danger" data-kill="${x.id}" title="Thu bài: hệ thống nộp bài của em này ngay (trong ~15 giây)">Thu bài</button>`}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="small muted" style="margin-top:6px">Hiện không có học sinh nào đang làm bài này.</div>'}`;
+    mon.querySelectorAll('[data-kill]').forEach(b => b.onclick = async () => { const x = st.find(z => z.id === b.dataset.kill); if (!x || !await ask(`Thu bài của <b>${esc(x.userName)}</b>? Bài làm đến thời điểm này sẽ được nộp và chấm.`, 'Thu bài', true)) return; const cur = await Store.get('starts', x.id); if (cur && !cur.ended) { cur.kill = { at: Date.now(), by: ME.name }; await Store.put('starts', cur); } toast('Đã gửi lệnh thu bài', 'ok'); drawMon(); });
+  };
+  const monT = setInterval(drawMon, 10000); drawMon();
   $('#bRegrade').onclick = () => busy($('#bRegrade'), async () => {
     if (!await ask('Chấm lại tất cả bài nộp theo nội dung & đáp án hiện tại của đề? (Dùng khi thầy cô đã sửa đáp án.)', 'Chấm lại')) return;
     for (const s of subs) { s.snap = { ...s.snap, title: ex.title, questions: ex.questions, settings: { ...clone(DEF_SET), ...ex.settings } }; s.order = s.order.filter(id => ex.questions.some(q => q.id === id)); ex.questions.forEach(q => { if (!s.order.includes(q.id)) s.order.push(q.id); }); Object.assign(s, gradeAll(s.snap.settings, ex.questions, s.answers, s.essay || {})); await Store.put('submissions', s); }
@@ -3579,6 +3779,7 @@ async function mxUploadExam(g, cat, prov, done) {
     <div class="editor" style="margin-top:0"><div><div class="tb"></div><textarea id="uTx" class="inp mono" style="min-height:300px" placeholder="Chọn file Word/PDF ở trên hoặc dán đề theo định dạng: Câu 1. [TN] …"></textarea><div class="row" style="margin-top:8px"><button class="btn sm" id="uAuto">${ic('wand', 15)} Tự nhận công thức</button><button class="btn sm" id="uAI">${ic('sparkles', 15)} AI chuẩn hoá & bổ sung lời giải</button><span class="sp"></span><span class="small muted" id="uCnt"></span></div></div><div class="pv" id="uPv"></div></div>
     <div class="fld" style="margin-top:10px"><label>Giao cho lớp (có thể để trống – lưu vào thư viện, giao sau)</label><div class="chips" id="uC">${classes.map(c => `<label class="chipb"><input type="checkbox" value="${c.id}"> ${esc(c.name)}</label>`).join('') || '<span class="small muted">Chưa có lớp</span>'}${ME.role === 'admin' ? `<label class="chipb"><input type="checkbox" id="uPub"> Mọi học sinh khối ${g}</label>` : ''}</div></div>
     <div class="row small"><label>Số lần làm <select id="uA" class="inp" style="display:inline-block;width:auto;padding:4px 8px"><option value="0">Không giới hạn</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label><label><input type="checkbox" id="uSx" checked> Hiện đáp án & lời giải sau khi nộp</label><label><input type="checkbox" id="uSo" checked> Xáo phương án</label><label><input type="checkbox" id="uBk" checked> Đưa câu hỏi vào ngân hàng chung</label></div>
+    <div class="row small" style="margin-top:6px"><label>${ic('shield', 15)} Giám sát khi làm bài ${guardSel('uG', null, cat === 'tx' ? 'off' : 'std')}</label></div>
     <div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="uSave">${ic('check', 16)} Lưu đề</button></div>`, { wide: true, sticky: true });
   const ta = m.querySelector('#uTx'); const up = () => { const qs = parseQuestions(ta.value); m.querySelector('#uCnt').textContent = `Nhận dạng được ${qs.length} câu`; m.querySelector('#uPv').innerHTML = previewHTML(qs); };
   attachEditor(ta, up); up();
@@ -3602,7 +3803,7 @@ async function mxUploadExam(g, cat, prov, done) {
     const qs = parseQuestions(ta.value); if (!qs.length) throw new Error('Chưa nhận dạng được câu hỏi nào – hãy chọn file đề hoặc dán nội dung.');
     const title = m.querySelector('#uTi').value.trim() || `${MXCAT_NAME[cat]} – Toán ${g}${prov ? ' – ' + prov : ''}`;
     const cls = [...m.querySelectorAll('#uC input[value]:checked')].map(x => x.value); const pub = !!m.querySelector('#uPub')?.checked; const sx = m.querySelector('#uSx').checked;
-    const settings = { ...clone(DEF_SET), duration: +m.querySelector('#uTm').value || 0, attempts: +m.querySelector('#uA').value, shuffleOpt: m.querySelector('#uSo').checked, showAnswer: sx, showExplain: sx, instant: false, release: 'now', lateMin: 0, start: '', end: '' };
+    const settings = { ...clone(DEF_SET), duration: +m.querySelector('#uTm').value || 0, attempts: +m.querySelector('#uA').value, shuffleOpt: m.querySelector('#uSo').checked, showAnswer: sx, showExplain: sx, instant: false, release: 'now', lateMin: 0, start: '', end: '', ...(GUARD[m.querySelector('#uG').value] || {}) };
     const id = uid();
     await Store.put('exams', { id, title, grade: +g, kind: pub ? 'public' : 'class', source: 'upload', libCat: cat, libProv: prov || '', fileName: NAME, desc: `${MXCAT_NAME[cat]}${prov ? ' – ' + prov : ''}`, questions: qs, src: ta.value, settings, classes: cls, published: true, createdBy: ME.id, createdByName: ME.name, createdAt: Date.now() });
     let bk = ''; if (m.querySelector('#uBk').checked) { const r = await saveToBank(qs, { grade: +g, set: 'GV ' + ME.name + ': ' + title }); bk = ` · ${r.added} câu mới vào ngân hàng`; }
@@ -3613,11 +3814,13 @@ async function libAssignModal(ex, done) {
   const classes = await myClasses(); const own = ME.role === 'admin' || ex.createdBy === ME.id; const cur = new Set(own ? ex.classes || [] : []);
   const m = modal(`<h3>${ic('send', 20)} Giao đề: ${esc(ex.title)}</h3>${own ? '' : `<p class="small muted">Đề của ${esc(ex.createdByName || 'giáo viên khác')} – hệ thống tạo một bản giao cho lớp của thầy cô (không ảnh hưởng bản gốc).</p>`}
     <div class="chips" id="aC">${classes.map(c => `<label class="chipb"><input type="checkbox" value="${c.id}" ${cur.has(c.id) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('') || '<span class="small muted">Chưa có lớp</span>'}</div>
+    <div class="row small" style="margin-top:10px"><label>${ic('shield', 15)} Giám sát khi làm bài ${guardSel('aG', ex.settings || {})}</label></div>
     <div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="aOk">Lưu</button></div>`);
   m.querySelector('#aOk').onclick = e => busy(e.currentTarget, async () => {
     const cls = [...m.querySelectorAll('#aC input:checked')].map(x => x.value);
-    if (own) { ex.classes = cls; await Store.put('exams', ex); }
-    else { if (!cls.length) throw new Error('Chọn ít nhất một lớp'); await Store.put('exams', { ...clone(ex), id: uid(), kind: 'class', classes: cls, createdBy: ME.id, createdByName: ME.name, createdAt: Date.now(), copyOf: ex.id }); }
+    const gd = GUARD[m.querySelector('#aG').value]; const st2 = { ...clone(ex.settings || DEF_SET), ...(gd || {}) };
+    if (own) { ex.classes = cls; ex.settings = st2; await Store.put('exams', ex); }
+    else { if (!cls.length) throw new Error('Chọn ít nhất một lớp'); await Store.put('exams', { ...clone(ex), settings: st2, id: uid(), kind: 'class', classes: cls, createdBy: ME.id, createdByName: ME.name, createdAt: Date.now(), copyOf: ex.id }); }
     m.remove(); toast('Đã cập nhật lớp được giao', 'ok'); done && done();
   });
 }
