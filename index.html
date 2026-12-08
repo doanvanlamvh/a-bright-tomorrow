@@ -372,6 +372,7 @@ tr.duprow td{background:#fffbeb}
 #examLayer.nocopy main,#examLayer.nocopy .sheet-pane{-webkit-user-select:none;user-select:none}@media print{#examLayer.nocopy{display:none!important}}
 .guardbox{background:#fff7f5;border:1px solid #fbd5cc;border-radius:12px;padding:10px 14px;margin-top:12px}.guardlog{font-size:13px;margin:6px 0 0;padding-left:18px}.guardlog li{margin:2px 0}
 .btn.pulse{animation:pulseb 1s ease-in-out 5;box-shadow:0 0 0 4px rgba(37,99,235,.35)}@keyframes pulseb{50%{box-shadow:0 0 0 9px rgba(37,99,235,.12)}}
+.editor.imged .pv img[data-img],.editor.imged [id$=Pv] img[data-img]{cursor:pointer;transition:outline .1s}.editor.imged .pv img[data-img]:hover,.editor.imged [id$=Pv] img[data-img]:hover{outline:3px solid #2563eb;outline-offset:2px}
 .mbg{position:fixed;inset:0;background:rgba(11,21,64,.45);backdrop-filter:blur(3px);display:grid;place-items:center;z-index:300;padding:20px;animation:fi .15s}
 .modal{background:#fff;border-radius:18px;max-width:640px;width:100%;max-height:92vh;overflow:auto;padding:24px;box-shadow:0 30px 80px -20px rgba(0,0,0,.4)}
 .modal.wide{max-width:980px}
@@ -3030,6 +3031,45 @@ function attachEditor(ta, onChange) {
   ta.addEventListener('paste', async e => { const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/')); if (!it) return; e.preventDefault(); const id = await fileToImageId(it.getAsFile()); insertText(ta, `\n![hình](img:${id})\n`); toast('Đã chèn ảnh', 'ok'); });
   ta.addEventListener('keydown', e => { if (e.key === 'Tab') { e.preventDefault(); insertText(ta, '  '); } });
   ta.addEventListener('input', debounce(onChange, 300));
+  // Bấm vào hình ở khung xem trước → sửa hình: cắt lại, xoay, dán / chọn hình mới, xoá
+  const ed = ta.closest('.editor');
+  if (ed && !ed.dataset.imged) { ed.dataset.imged = 1; ed.classList.add('imged'); ed.addEventListener('click', e => { const im = e.target.closest('img[data-img]'); if (!im || e.target.closest('textarea')) return; e.preventDefault(); e.stopPropagation(); imgEditModal(ta, im.dataset.img); }, true); }
+}
+// ---- Sửa hình trong đề / đề cương ----
+async function imgEditModal(ta, id) {
+  const src = await imgDataURL(id); if (!src) return toast('Không tải được hình này', 'bad');
+  const ref = new RegExp('!\\[[^\\]]*\\]\\(img:' + id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\)', 'g');
+  const nRef = (ta.value.match(ref) || []).length;
+  const m = modal(`<h3>${ic('image', 20)} Sửa hình</h3>
+    <p class="small muted" style="margin-top:-6px">Kéo chuột trên hình để chọn vùng cần giữ rồi bấm <b>Cắt</b>; hoặc <b>dán hình mới</b> (Ctrl+V) / chọn file để thay hẳn. ${nRef > 1 ? `Hình này xuất hiện ${nRef} lần trong nội dung – thay / xoá sẽ áp dụng cho cả ${nRef} chỗ.` : ''}</p>
+    <div style="position:relative;display:flex;justify-content:center;background:repeating-conic-gradient(#f1f5f9 0 25%,#fff 0 50%) 0 0/16px 16px;border:1px solid var(--line);border-radius:10px;padding:10px;min-height:120px;max-height:62vh;overflow:auto"><canvas id="gC" style="max-width:100%;cursor:crosshair;touch-action:none;box-shadow:0 1px 4px rgba(0,0,0,.15)"></canvas></div>
+    <div class="row" style="margin-top:10px;gap:6px"><button class="btn sm" id="gCrop" disabled>${ic('check', 14)} Cắt theo vùng chọn</button><button class="btn sm" id="gRot">${ic('refresh', 14)} Xoay 90°</button><button class="btn sm" id="gUndo" disabled>${ic('left', 14)} Hoàn tác</button><label class="btn sm acc">${ic('upload', 14)} Chọn file hình mới<input type="file" id="gF" class="hide" accept="image/*"></label><span class="small muted">hoặc nhấn <b>Ctrl+V</b> để dán hình đã chụp</span></div>
+    <div class="mact"><button class="btn danger" id="gDel">${ic('trash', 15)} Xoá hình</button><span class="sp"></span><button class="btn" data-close>Huỷ</button><button class="btn pri" id="gOk" disabled>${ic('check', 16)} Dùng hình này</button></div>`, { wide: true, sticky: true });
+  const cv = m.querySelector('#gC'), g = cv.getContext('2d'); const hist = []; let sel = null, drag = null, img = null, changed = false;
+  const load = du => new Promise((res, rej) => { const x = new Image(); x.onload = () => res(x); x.onerror = rej; x.src = du; });
+  const draw = () => { cv.width = img.width; cv.height = img.height; g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0); if (sel) { g.fillStyle = 'rgba(15,23,42,.45)'; g.fillRect(0, 0, cv.width, sel.y); g.fillRect(0, sel.y + sel.h, cv.width, cv.height - sel.y - sel.h); g.fillRect(0, sel.y, sel.x, sel.h); g.fillRect(sel.x + sel.w, sel.y, cv.width - sel.x - sel.w, sel.h); g.strokeStyle = '#2563eb'; g.lineWidth = Math.max(2, cv.width / 300); g.setLineDash([8, 5]); g.strokeRect(sel.x, sel.y, sel.w, sel.h); g.setLineDash([]); } m.querySelector('#gCrop').disabled = !sel; m.querySelector('#gUndo').disabled = !hist.length; m.querySelector('#gOk').disabled = !changed; };
+  const setImg = async (du, push = true) => { if (push && img) hist.push(img.src); img = await load(du); sel = null; draw(); };
+  const snap = (fn, w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); fn(x); return c.toDataURL('image/png'); };
+  await setImg(src, false);
+  const pt = e => { const r = cv.getBoundingClientRect(); return { x: Math.max(0, Math.min(cv.width, (e.clientX - r.left) * cv.width / r.width)), y: Math.max(0, Math.min(cv.height, (e.clientY - r.top) * cv.height / r.height)) }; };
+  cv.onpointerdown = e => { drag = pt(e); sel = null; cv.setPointerCapture(e.pointerId); };
+  cv.onpointermove = e => { if (!drag) return; const q = pt(e); sel = { x: Math.min(drag.x, q.x), y: Math.min(drag.y, q.y), w: Math.abs(q.x - drag.x), h: Math.abs(q.y - drag.y) }; draw(); };
+  cv.onpointerup = () => { drag = null; if (sel && (sel.w < 8 || sel.h < 8)) sel = null; draw(); };
+  m.querySelector('#gCrop').onclick = async () => { if (!sel) return; const s0 = sel; sel = null; changed = true; await setImg(snap(x => x.drawImage(img, s0.x, s0.y, s0.w, s0.h, 0, 0, s0.w, s0.h), Math.round(s0.w), Math.round(s0.h))); };
+  m.querySelector('#gRot').onclick = async () => { changed = true; await setImg(snap(x => { x.translate(img.height, 0); x.rotate(Math.PI / 2); x.drawImage(img, 0, 0); }, img.height, img.width)); };
+  m.querySelector('#gUndo').onclick = async () => { const p = hist.pop(); if (p) { await setImg(p, false); changed = !!hist.length; draw(); } };
+  const fromFile = async f => { if (!f || !/^image\//.test(f.type)) return toast('Hãy chọn / dán một hình ảnh', 'bad'); const du = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); }); changed = true; await setImg(du); toast('Đã nạp hình mới – bấm “Dùng hình này”', 'ok'); };
+  m.querySelector('#gF').onchange = e => fromFile(e.target.files[0]);
+  m.addEventListener('paste', e => { const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/')); if (it) { e.preventDefault(); fromFile(it.getAsFile()); } });
+  const onDocPaste = e => { if (m.isConnected) { if (!m.contains(e.target)) { const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/')); if (it) { e.preventDefault(); fromFile(it.getAsFile()); } } } else document.removeEventListener('paste', onDocPaste); };
+  document.addEventListener('paste', onDocPaste);
+  const apply = (nt, msg) => { ta.value = nt; ta.dispatchEvent(new Event('input')); m.remove(); document.removeEventListener('paste', onDocPaste); const sv = ta.closest('.modal, #view, body')?.querySelector('#oSave, #uSave, #iGo, #qSave, #bSave, #hSave, [data-save]'); if (sv) { sv.classList.add('pulse'); setTimeout(() => sv.classList.remove('pulse'), 6000); } toast(msg + ' – nhớ bấm Lưu để lưu lại', 'ok'); };
+  m.querySelector('#gDel').onclick = async () => { if (!await ask('Xoá hình này khỏi nội dung?', 'Xoá', true)) return; apply(ta.value.replace(new RegExp('\\n?' + ref.source + '\\n?', 'g'), '\n'), 'Đã xoá hình'); };
+  m.querySelector('#gOk').onclick = e => busy(e.currentTarget, async () => {
+    let du = img.src; if (du.length > 900000) { const c = document.createElement('canvas'); const k = Math.min(1, 1400 / Math.max(img.width, img.height)); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); du = c.toDataURL('image/png'); if (du.length > 900000) du = c.toDataURL('image/jpeg', .88); }
+    const nid = uid(); await Store.put('images', { id: nid, data: du }); IMG_CACHE[nid] = du;
+    apply(ta.value.replace(ref, mm => mm.replace('img:' + id, 'img:' + nid)), 'Đã thay hình');
+  });
 }
 function previewHTML(qs, set) {
   if (!qs.length) return emptyBox('file', 'Chưa có câu hỏi', 'Gõ hoặc dán đề vào ô bên trái theo định dạng "Câu 1. …"');
