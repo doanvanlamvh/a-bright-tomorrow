@@ -3193,7 +3193,7 @@ VIEWS.examEdit = async (el, p) => {
       if (!n) throw new Error('AI trả về nội dung không đúng định dạng, thầy cô thử lại nhé.');
       append(out, 'ai'); toast(`AI đã tạo ${n} câu – vui lòng kiểm tra lại trước khi giao`, 'ok');
     });
-    if (e.target.closest('[data-ocr]')) { ocrModal({ kind: 'exam', onUse: t => { append(t, 'teacher'); toast(`Đã đưa ${parseQuestions(t).length} câu vào đề`, 'ok'); } }); return; }
+    if (e.target.closest('[data-ocr]')) { ocrModal({ kind: 'exam', sources: imgIdsIn(ex.sheet || ''), extra: imgIdsIn(ta.value), name: $('#eTitle').value, onUse: t => { append(t, 'teacher'); toast(`Đã đưa ${parseQuestions(t).length} câu vào đề`, 'ok'); } }); return; }
     const bF = e.target.closest('[data-fact]');
     if (bF) {
       const raw = $('#fRaw')?.value || '';
@@ -3803,7 +3803,7 @@ async function mxUploadExam(g, cat, prov, done) {
   const classes = await myClasses(); let NAME = '';
   const m = modal(`<h3>${ic('upload', 20)} Đưa đề Word / PDF · ${esc(MXCAT_NAME[cat])} – Toán ${g}${prov ? ' – ' + esc(prov) : ''}</h3>
     <div class="row"><div class="fld" style="flex:2;min-width:240px"><label>Tên đề</label><input id="uTi" class="inp" placeholder="VD: Đề ${esc(MXCAT_NAME[cat].toLowerCase())} Toán ${g} – năm học 2025–2026"></div><div class="fld" style="max-width:150px"><label>Thời gian (phút)</label><input id="uTm" class="inp" type="number" min="0" value="${MXCAT_TIME[cat]}"></div>
-    <div class="fld"><label>File đề (Word .docx hoặc PDF)</label><input type="file" id="uF" class="inp" accept=".docx,.pdf,.txt"></div>${ocrCan() ? `<button class="btn acc" id="uOcr" style="align-self:flex-end">${ic('image', 15)} OCR PDF / ảnh</button>` : ''}</div>
+    <div class="fld"><label>File đề (Word .docx hoặc PDF)</label><input type="file" id="uF" class="inp" accept=".docx,.pdf,.txt"></div>${ocrCan() ? `<button class="btn acc" id="uOcr" style="align-self:flex-end">${ic('image', 15)} OCR PDF / ảnh</button>` : ''}<button class="btn" id="uTex" style="align-self:flex-end" title="Tải nội dung ô soạn thảo thành file LaTeX (.tex / .zip kèm hình) – không tốn lượt AI">${ic('download', 15)} Tải LaTeX</button></div>
     <div class="editor" style="margin-top:0"><div><div class="tb"></div><textarea id="uTx" class="inp mono" style="min-height:300px" placeholder="Chọn file Word/PDF ở trên hoặc dán đề theo định dạng: Câu 1. [TN] …"></textarea><div class="row" style="margin-top:8px"><button class="btn sm" id="uAuto">${ic('wand', 15)} Tự nhận công thức</button><button class="btn sm" id="uAI">${ic('sparkles', 15)} AI chuẩn hoá & bổ sung lời giải</button><span class="sp"></span><span class="small muted" id="uCnt"></span></div></div><div class="pv" id="uPv"></div></div>
     <div class="fld" style="margin-top:10px"><label>Giao cho lớp (có thể để trống – lưu vào thư viện, giao sau)</label><div class="chips" id="uC">${classes.map(c => `<label class="chipb"><input type="checkbox" value="${c.id}"> ${esc(c.name)}</label>`).join('') || '<span class="small muted">Chưa có lớp</span>'}${ME.role === 'admin' ? `<label class="chipb"><input type="checkbox" id="uPub"> Mọi học sinh khối ${g}</label>` : ''}</div></div>
     <div class="row small"><label>Số lần làm <select id="uA" class="inp" style="display:inline-block;width:auto;padding:4px 8px"><option value="0">Không giới hạn</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label><label><input type="checkbox" id="uSx" checked> Hiện đáp án & lời giải sau khi nộp</label><label><input type="checkbox" id="uSo" checked> Xáo phương án</label><label><input type="checkbox" id="uBk" checked> Đưa câu hỏi vào ngân hàng chung</label></div>
@@ -3812,10 +3812,12 @@ async function mxUploadExam(g, cat, prov, done) {
   const ta = m.querySelector('#uTx'); const up = () => { const qs = parseQuestions(ta.value); m.querySelector('#uCnt').textContent = `Nhận dạng được ${qs.length} câu`; m.querySelector('#uPv').innerHTML = previewHTML(qs); };
   attachEditor(ta, up); up();
   m.querySelector('#uAuto').onclick = () => { ta.value = autoLatex(ta.value); up(); };
-  m.querySelector('#uOcr')?.addEventListener('click', () => ocrModal({ kind: 'exam', onUse: (t, nm) => { ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + t; if (!m.querySelector('#uTi').value) m.querySelector('#uTi').value = nm; up(); } }));
+  m.querySelector('#uTex').onclick = e => busy(e.currentTarget, async () => { if (!ta.value.trim()) throw new Error('Ô soạn thảo đang trống'); await texDownload(ta.value, m.querySelector('#uTi').value || 'Tai_lieu'); });
+  m.querySelector('#uOcr')?.addEventListener('click', () => ocrModal({ kind: 'exam', files: [LASTF], extra: imgIdsIn(ta.value), name: m.querySelector('#uTi').value, onUse: (t, nm) => { ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + t; if (!m.querySelector('#uTi').value) m.querySelector('#uTi').value = nm; up(); } }));
   m.querySelector('#uAI').onclick = e => busy(e.currentTarget, async () => { ta.value = await aiConvert(ta.value, true); up(); });
+  let LASTF = null;
   m.querySelector('#uF').onchange = async e => {
-    const f = e.target.files[0]; if (!f) return; e.target.value = '';
+    const f = e.target.files[0]; if (!f) return; e.target.value = ''; if (/\.pdf$/i.test(f.name)) LASTF = f;
     try {
       NAME = f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' '); if (!m.querySelector('#uTi').value) m.querySelector('#uTi').value = NAME;
       if (/\.doc$/i.test(f.name)) throw new Error('File .doc (Word 97–2003): hãy mở bằng Word và lưu thành .docx.');
@@ -3879,7 +3881,7 @@ async function olEditModal(base, done) {
   const classes = await myClasses(); const d = { body: '', pages: [], classes: [], ...clone(base) }; const isNew = !d.id;
   const m = modal(`<h3>${ic('book', 20)} ${isNew ? 'Đưa đề cương' : 'Sửa đề cương'} · ${esc(MXCAT_NAME[d.cat])} – Toán ${d.grade}${d.province ? ' – ' + esc(d.province) : ''}</h3>
     <div class="row"><div class="fld" style="flex:2;min-width:240px"><label>Tên đề cương</label><input id="oTi" class="inp" value="${esc(d.title || '')}" placeholder="VD: Đề cương ôn tập ${esc(MXCAT_NAME[d.cat].toLowerCase())} – Toán ${d.grade}"></div>
-    <div class="fld"><label>File đề cương (Word .docx hoặc PDF)</label><input type="file" id="oF" class="inp" accept=".docx,.pdf,.txt"></div>${ocrCan() ? `<button class="btn acc" id="oOcr" style="align-self:flex-end">${ic('image', 15)} OCR PDF / ảnh</button>` : ''}</div>
+    <div class="fld"><label>File đề cương (Word .docx hoặc PDF)</label><input type="file" id="oF" class="inp" accept=".docx,.pdf,.txt"></div>${ocrCan() ? `<button class="btn acc" id="oOcr" style="align-self:flex-end">${ic('image', 15)} OCR PDF / ảnh</button>` : ''}<button class="btn" id="oTex" style="align-self:flex-end" title="Tải nội dung ô soạn thảo thành file LaTeX (.tex / .zip kèm hình) – không tốn lượt AI">${ic('download', 15)} Tải LaTeX</button></div>
     <div class="row small" id="oPdfOpt" style="margin-top:-4px"><span class="muted">Nếu chọn file PDF:</span><label><input type="radio" name="oPm" value="img" checked> Giữ nguyên trình bày (ảnh từng trang)</label><label><input type="radio" name="oPm" value="txt"> Trích chữ để sửa được</label></div>
     <div id="oPages" class="small" style="${d.pages.length ? '' : 'display:none'}"></div>
     <div class="editor" style="margin-top:6px"><div><div class="tb"></div><textarea id="oTx" class="inp mono" style="min-height:300px" placeholder="Nội dung đề cương: lí thuyết, dạng bài, bài tập… Công thức viết trong $...$. Câu hỏi viết theo dạng “Câu 1. … A. … Đáp án: …” thì học sinh làm được trắc nghiệm trực tuyến.">${esc(d.body || '')}</textarea><div class="row" style="margin-top:8px"><button class="btn sm" id="oAuto">${ic('wand', 15)} Tự nhận công thức</button><button class="btn sm" id="oAI">${ic('sparkles', 15)} AI chuẩn hoá</button><span class="sp"></span><span class="small muted" id="oCnt"></span></div></div><div class="pv" id="oPv"></div></div>
@@ -3891,10 +3893,12 @@ async function olEditModal(base, done) {
   const up = () => { const qs = olQs({ body: ta.value }); m.querySelector('#oCnt').textContent = qs.length ? `${qs.length} câu luyện tập trực tuyến được` : ''; m.querySelector('#oPv').innerHTML = `<div class="oldoc">${richDoc(olShow(ta.value || '', true))}</div>`; };
   attachEditor(ta, up); up(); showPages();
   m.querySelector('#oAuto').onclick = () => { ta.value = autoLatex(ta.value); up(); };
-  m.querySelector('#oOcr')?.addEventListener('click', () => ocrModal({ kind: 'outline', onUse: (t, nm) => { ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + t; const ti = m.querySelector('#oTi'); if (!ti.value) ti.value = nm; NAME = NAME || nm; up(); } }));
+  m.querySelector('#oTex').onclick = e => busy(e.currentTarget, async () => { if (!ta.value.trim()) throw new Error('Ô soạn thảo đang trống'); await texDownload(ta.value, m.querySelector('#oTi').value || 'Tai_lieu'); });
+  m.querySelector('#oOcr')?.addEventListener('click', () => ocrModal({ kind: 'outline', files: d.pages.length ? [] : [LASTF], sources: d.pages, extra: imgIdsIn(ta.value), name: m.querySelector('#oTi').value, onUse: (t, nm) => { ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + t; const ti = m.querySelector('#oTi'); if (!ti.value) ti.value = nm; NAME = NAME || nm; up(); } }));
   m.querySelector('#oAI').onclick = e => busy(e.currentTarget, async () => { ta.value = cleanAI(await callAI(`Chuẩn hoá đề cương ôn tập môn Toán dưới đây: giữ nguyên nội dung và bố cục (tiêu đề, lí thuyết, dạng bài, bài tập), chuyển MỌI công thức sang LaTeX trong $...$, sửa lỗi chính tả do chuyển đổi. Các câu trắc nghiệm giữ dạng "Câu n." với "A. …" và dòng "Đáp án: X" nếu có. Chỉ trả về nội dung.\n\n` + ta.value)); up(); });
+  let LASTF = null;
   m.querySelector('#oF').onchange = async e => {
-    const f = e.target.files[0]; if (!f) return; e.target.value = ''; NAME = f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ');
+    const f = e.target.files[0]; if (!f) return; e.target.value = ''; if (/\.pdf$/i.test(f.name)) LASTF = f; NAME = f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ');
     const ti = m.querySelector('#oTi'); if (!ti.value) ti.value = NAME;
     try {
       if (/\.doc$/i.test(f.name)) throw new Error('File .doc (Word 97–2003): hãy mở bằng Word và lưu thành .docx.');
@@ -4564,18 +4568,20 @@ async function pdfToQuestions(f) {
 }
 function importModal(g0) { IMP_NAME = '';
   const m = modal(`<h3>${ic('upload', 20)} Nhập câu hỏi vào ngân hàng</h3>
-    <div class="row"><div class="fld" style="max-width:140px"><label>Khối</label><select id="iG" class="inp">${[6, 7, 8, 9].map(k => `<option ${k === g0 ? 'selected' : ''}>${k}</option>`).join('')}</select></div><div class="fld"><label>Chủ đề mặc định (nếu câu không ghi)</label><input id="iTp" class="inp" placeholder="VD: Căn bậc hai"></div><div class="fld"><label>Tải file Word (.docx) hoặc PDF</label><input type="file" id="iF" class="inp" accept=".docx,.pdf,.txt,.tex,.md"></div>${ocrCan() ? `<button class="btn acc" id="iOcr" style="align-self:flex-end">${ic('image', 15)} OCR PDF / ảnh</button>` : ''}</div>
+    <div class="row"><div class="fld" style="max-width:140px"><label>Khối</label><select id="iG" class="inp">${[6, 7, 8, 9].map(k => `<option ${k === g0 ? 'selected' : ''}>${k}</option>`).join('')}</select></div><div class="fld"><label>Chủ đề mặc định (nếu câu không ghi)</label><input id="iTp" class="inp" placeholder="VD: Căn bậc hai"></div><div class="fld"><label>Tải file Word (.docx) hoặc PDF</label><input type="file" id="iF" class="inp" accept=".docx,.pdf,.txt,.tex,.md"></div>${ocrCan() ? `<button class="btn acc" id="iOcr" style="align-self:flex-end">${ic('image', 15)} OCR PDF / ảnh</button>` : ''}<button class="btn" id="iTex" style="align-self:flex-end" title="Tải nội dung ô soạn thảo thành file LaTeX (.tex / .zip kèm hình) – không tốn lượt AI">${ic('download', 15)} Tải LaTeX</button></div>
     <div class="editor" style="margin-top:0"><div><div class="tb"></div><textarea id="iTx" class="inp mono" style="min-height:360px" placeholder="Dán câu hỏi theo định dạng: Câu 1. [TN] …"></textarea><div class="row" style="margin-top:8px"><button class="btn sm" id="iAuto">${ic('wand', 15)} Chuẩn hoá công thức</button><button class="btn sm" id="iAI">${ic('sparkles', 15)} AI chuẩn hoá</button><button class="btn sm acc" id="iVer">${ic('sparkles', 15)} AI kiểm chứng đáp án</button><button class="btn sm" id="iHelp">${ic('help', 15)} Định dạng</button></div></div><div><div class="pvhead" id="iCnt"></div><div class="pv" id="iPv" style="max-height:440px"></div></div></div>
     <div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="iGo">Nhập vào ngân hàng</button></div>`, { wide: true, sticky: true });
   const ta = m.querySelector('#iTx'); const up = () => { const qs = parseQuestions(ta.value); m.querySelector('#iCnt').textContent = `Nhận dạng được ${qs.length} câu`; m.querySelector('#iPv').innerHTML = previewHTML(qs); };
   attachEditor(ta, up); up();
   m.querySelector('#iHelp').onclick = helpFormat;
   m.querySelector('#iAuto').onclick = () => { ta.value = autoLatex(ta.value); up(); };
-  m.querySelector('#iOcr')?.addEventListener('click', () => ocrModal({ kind: 'bank', useLabel: 'Đưa vào ô nhập', onUse: (t, nm) => { ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + t; IMP_NAME = IMP_NAME || nm; up(); } }));
+  m.querySelector('#iTex').onclick = e => busy(e.currentTarget, async () => { if (!ta.value.trim()) throw new Error('Ô soạn thảo đang trống'); await texDownload(ta.value, IMP_NAME || 'Tai_lieu'); });
+  m.querySelector('#iOcr')?.addEventListener('click', () => ocrModal({ kind: 'bank', files: [LASTF], extra: imgIdsIn(ta.value), name: IMP_NAME, useLabel: 'Đưa vào ô nhập', onUse: (t, nm) => { ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + t; IMP_NAME = IMP_NAME || nm; up(); } }));
   m.querySelector('#iVer').onclick = e => busy(e.currentTarget, async () => { const r = await aiVerify(parseQuestions(ta.value)); if (r) { ta.value = r.map((q, i) => qToText(q, i + 1)).join('\n'); up(); } });
   m.querySelector('#iAI').onclick = e => busy(e.currentTarget, async () => { ta.value = await aiConvert(ta.value, true); up(); });
+  let LASTF = null;
   m.querySelector('#iF').onchange = async e => {
-    const f = e.target.files[0]; if (!f) return;
+    const f = e.target.files[0]; if (!f) return; if (/\.pdf$/i.test(f.name)) LASTF = f;
     try {
       IMP_NAME = f.name.replace(/\.[^.]+$/, '');
       if (/\.pdf$/i.test(f.name)) { e.target.value = ''; ta.value = await pdfToQuestions(f); up(); return; }
@@ -6442,7 +6448,70 @@ function mathtypeObjectXml(latex){
 }
 
 
-return { buildDocxBlob, state: () => MT_STATE };
+    const TEX_ESC = { '\\': '\\textbackslash{}', '&': '\\&', '%': '\\%', '#': '\\#', '_': '\\_', '{': '\\{', '}': '\\}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}', '<': '\\textless{}', '>': '\\textgreater{}' };
+    const texEsc = (t) => String(t).replace(/[\\&%#_{}~^<>]/g, c => TEX_ESC[c]);
+    function inlineTex(text, whole) {
+      let out = '', last = 0, m;
+      const re = /\$\$([\s\S]*?)\$\$|\$([^$]+?)\$/g;
+      const txt = (s) => s.split('**').map((p, i) => i % 2 ? `\\textbf{${texEsc(p)}}` : texEsc(p)).join('');
+      while ((m = re.exec(text))) {
+        out += txt(text.slice(last, m.index));
+        if (m[1] !== undefined) out += (whole && text.trim() === m[0]) ? `\\[${m[1].trim()}\\]` : `$\\displaystyle ${m[1].trim()}$`;
+        else out += `$${m[2].trim()}$`;
+        last = m.index + m[0].length;
+      }
+      return out + txt(text.slice(last));
+    }
+    function pageToTex(text, ctx) {
+      const lines = mergeWrappedLines(normalizeMathDelims(text).split('\n')); let out = '', tbl = [];
+      const flush = () => {
+        if (!tbl.length) return;
+        const rows = tbl.filter(l => !/^\|[\s\-:|]+\|$/.test(l.trim())).map(splitTableRow);
+        const n = Math.max(...rows.map(r => r.length));
+        out += `\\begin{center}\n\\begin{tabular}{|${'c|'.repeat(n)}}\n\\hline\n` + rows.map(r => { const c = r.map(x => inlineTex(x)); while (c.length < n) c.push(''); return c.join(' & ') + ' \\\\ \\hline'; }).join('\n') + '\n\\end{tabular}\n\\end{center}\n\n';
+        tbl = [];
+      };
+      for (let raw of lines) {
+        const line = raw.replace(/<br\s*\/?>/gi, ' ').trim();
+        if (/^[-*_=~\s]{3,}$/.test(line) || /^\$+$/.test(line)) continue;
+        if (line.startsWith('|') && line.endsWith('|') && line.length > 1) { tbl.push(line); continue; }
+        flush();
+        if (!line) continue;
+        const ims = [...line.matchAll(/\[IMAGE:\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]/g)];
+        const rest = line.replace(/\[IMAGE:[^\]]*\]/g, '').trim();
+        if (rest) {
+          if (/^\**PHẦN/i.test(rest)) out += `\\section*{${inlineTex(rest.replace(/\*\*/g, ''))}}\n\n`;
+          else {
+            const hm = !rest.startsWith('**') && /^((?:[Cc]âu|[Bb]ài|CÂU|BÀI)\s*(?:\d+|[IVXLC]+(?![\p{L}\d]))\s*[.:]?)/u.exec(rest);
+            out += (hm ? `\\textbf{${texEsc(hm[1])}}` + inlineTex(rest.slice(hm[1].length), false) : inlineTex(rest, true)) + '\n\n';
+          }
+        }
+        for (const im of ims) if (ctx && ctx.getImage) {
+          const name = ctx.getImage(+im[1], +im[2], +im[3], +im[4]);
+          if (name) out += `\\begin{center}\n\\includegraphics[width=0.6\\textwidth]{${name}}\n\\end{center}\n\n`;
+        }
+      }
+      flush(); return out;
+    }
+function texDocument(body) {
+  return `% Biên dịch bằng pdfLaTeX (mặc định của Overleaf) hoặc XeLaTeX/LuaLaTeX
+\\documentclass[12pt,a4paper]{article}
+\\usepackage[utf8]{inputenc}
+\\usepackage[T5]{fontenc}
+\\usepackage[vietnamese]{babel}
+\\usepackage{amsmath,amssymb,amsfonts,graphicx,array}
+\\usepackage[margin=2cm]{geometry}
+\\setlength{\\parindent}{0pt}
+\\setlength{\\parskip}{5pt}
+\\begin{document}
+
+${body.trim()}
+
+\\end{document}
+`;
+}
+
+return { buildDocxBlob, state: () => MT_STATE, pageToTex, texDocument };
 })();
 
 /* =====================================================================
@@ -6608,6 +6677,27 @@ function ocrMembersBind(el, p) {
   el.querySelectorAll('[data-or]').forEach(b => b.onclick = async () => { const u = await Store.get('users', b.dataset.or); await Store.put('users', { ...u, ocr: { ...u.ocr, used: 0 } }); toast('Đã trả lượt', 'ok'); go('hsg', p); });
   el.querySelectorAll('[data-ov]').forEach(b => b.onclick = async () => { if (!await ask('Thu hồi quyền OCR của người này?', 'Thu hồi', true)) return; const u = await Store.get('users', b.dataset.ov); const n = { ...u }; delete n.ocr; await Store.put('users', n); go('hsg', p); });
 }
+// ---- Ảnh đã có trên web (trang PDF của đề cương, ảnh trong đề) – OCR thẳng, không cần tải lại file ----
+const imgIdsIn = t => [...String(t || '').matchAll(/!\[([^\]]*)\]\(img:([^)\s]+)\)/g)].filter(m => !/^eq:/.test(m[1])).map(m => m[2]);
+async function imgDataURL(id) { return IMG_CACHE[id] || (IMG_CACHE[id] = (await Store.get('images', id))?.data); }
+async function canvasFromDataURL(du) {
+  const im = await new Promise((res, rej) => { const x = new Image(); x.onload = () => res(x); x.onerror = () => rej(new Error('Không đọc được ảnh')); x.src = du; });
+  const k = Math.min(2400 / Math.max(im.naturalWidth, im.naturalHeight), im.naturalWidth < 1200 ? 1600 / im.naturalWidth : 1);
+  const c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); return c;
+}
+async function sha16(s) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(b)].slice(0, 16).map(x => x.toString(16).padStart(2, '0')).join(''); }
+// ---- Tải LaTeX (.tex / .zip kèm hình) – chuyển ngay trên máy, không dùng API ----
+async function texDownload(text, name) {
+  await loadScript(JSZIP_URL);
+  const images = []; let t = texGlue(String(text || '')).replace(/^\s*\*(?=[A-Da-d][.)])/gm, '').replace(/(\s)\*(?=[A-D][.)])/g, '$1');
+  const srcs = []; t = t.replace(/!\[([^\]]*)\]\((img:[^)\s]+|data:image\/[^)\s]+)\)/g, (m, alt, src) => { srcs.push(src); return '\n[IMAGE: 1, 1, 999, 999]\n'; });
+  const datas = []; for (const s of srcs) datas.push(s.startsWith('img:') ? await imgDataURL(s.slice(4)) : s);
+  let k = 0;
+  const body = MTDOCX.pageToTex(t, { getImage: () => { const du = datas[k++]; if (!du) return null; const ext = (du.match(/^data:image\/(\w+)/) || [])[1] || 'png'; const nm = `images/hinh${images.length + 1}.${ext === 'jpeg' ? 'jpg' : ext}`; images.push({ name: nm, data: du.split(',')[1] }); return nm; } });
+  const tex = MTDOCX.texDocument(body); const base = noAcc(name || 'Tai_lieu').replace(/[^\w-]+/g, '_') + '_LaTeX';
+  if (images.length) { const z = new JSZip(); z.file('main.tex', tex); images.forEach(im => z.file(im.name, im.data, { base64: true })); download(base + '.zip', await z.generateAsync({ type: 'blob' }), 'application/zip'); toast(`Đã tải ${base}.zip (main.tex + ${images.length} hình) – tải thẳng lên Overleaf được`, 'ok'); }
+  else { download(base + '.tex', tex, 'text/plain;charset=utf-8'); toast(`Đã tải ${base}.tex`, 'ok'); }
+}
 // ---- Đọc file → danh sách trang (canvas) ----
 async function ocrPagesFrom(files, range, onp) {
   const pages = [];
@@ -6634,7 +6724,11 @@ function parseRange(s, total) { const out = new Set(); String(s || '').split(/[,
 async function pdfPageCount(f) { const L = await pdfLib(); const d = await L.getDocument({ data: await f.arrayBuffer() }).promise; return d.numPages; }
 // ---- OCR một trang: AI đọc → cắt hình → thay bằng ảnh của web ----
 async function ocrPage(pg, opt) {
+  if (!pg.canvas) pg.canvas = await canvasFromDataURL(await imgDataURL(pg.img));
   const du = pg.canvas.toDataURL('image/jpeg', .92); const b64 = du.split(',')[1]; const mime = 'image/jpeg';
+  // Trang đã OCR trước đây (cùng nội dung ảnh, cùng tuỳ chọn) → lấy lại kết quả, không tốn lượt AI
+  const ck = 'oc' + (pg.img ? '_' + pg.img : await sha16(b64)) + (opt.detect ? 'd' : '') + (opt.noHF ? 'h' : '');
+  if (!opt.fresh) { try { const c = await Store.get('ocrcache', ck); if (c && c.text) return { text: c.text, cached: true }; } catch (e) { } }
   const prompt = OCR_PROMPT + '\n' + [...OCR_EXTRA, ...(opt.noHF ? ['BỎ QUA hoàn toàn tiêu đề đầu trang (header), chân trang (footer) và số trang; không chép chúng vào kết quả.'] : [])].map((e, i) => `${9 + i}. ${e}`).join('\n');
   let t = cleanAI(await callAI(prompt, { mime, b64 }));
   t = t.replace(/^\s*(dưới đây|đây là)[^\n]*\n/i, '').replace(/([.…_])\1{20,}/g, (m, c) => c.repeat(20));
@@ -6646,7 +6740,9 @@ async function ocrPage(pg, opt) {
     try { const d = OCRK.crop(pg.canvas, +m[1], +m[2], +m[3], +m[4]); const id = uid(); await Store.put('images', { id, data: d }); IMG_CACHE[id] = d; parts.push(`![hình](img:${id})`); } catch (e) { }
   }
   parts.push(t.slice(last));
-  return texGlue(parts.join('')).replace(/\n{3,}/g, '\n\n').trim();
+  const out = texGlue(parts.join('')).replace(/\n{3,}/g, '\n\n').trim();
+  Store.put('ocrcache', { id: ck, text: out, at: Date.now(), by: ME.id }).catch(() => { });
+  return { text: out };
 }
 // ---- Xuất Word công thức MathType / Equation từ nội dung (LaTeX + ảnh) ----
 async function ocrWord(text, fmt, name) {
@@ -6668,15 +6764,17 @@ async function ocrWord(text, fmt, name) {
 async function ocrModal(opt = {}) {
   const G = await ocrGuard(); if (!G) return;
   if (!aiReady('pdf')) return toast('Chưa có khoá API Gemini – vào "Cài đặt AI" để thêm khoá (OCR dùng Gemini đọc ảnh)', 'bad');
-  const kind = opt.kind || 'exam'; let FILES = [], stop = false;
+  const kind = opt.kind || 'exam'; let FILES = (opt.files || []).filter(Boolean), stop = false;
+  const ON = new Set(opt.sources || []); const SRC = [...new Set([...(opt.sources || []), ...(opt.extra || [])])]; // extra: ảnh trong nội dung (thường là hình đã cắt) – mặc định không chọn
   const m = modal(`<h3>${ic('image', 20)} OCR tài liệu PDF / ảnh ${kind === 'outline' ? '→ đề cương' : kind === 'bank' ? '→ ngân hàng câu hỏi' : '→ đề'}</h3>
     <p class="small muted" style="margin-top:-6px">AI đọc từng trang (kể cả bản scan, ảnh chụp), chuyển công thức sang LaTeX, cắt hình vẽ, đánh dấu đáp án tô đỏ / gạch chân / khoanh tròn. ${G.left < 0 ? `<b>${esc(G.pk.name)}</b> – không giới hạn trang.` : `<b>${esc(G.pk.name)}</b> – lần này được tối đa <b>${G.left}</b> trang.`}</p>
-    <div class="row"><label class="btn acc">${ic('upload', 16)} Chọn file PDF / ảnh<input type="file" id="qF" class="hide" accept=".pdf,image/*" multiple></label><span class="small muted" id="qFn">Có thể chọn nhiều ảnh, hoặc dán ảnh (Ctrl+V)</span></div>
-    <div class="row small" style="margin-top:8px"><label>Trang (PDF) <input id="qR" class="inp" style="display:inline-block;width:140px;padding:4px 8px" placeholder="VD: 1-3, 5 (trống = tất cả)"></label><label><input type="checkbox" id="qD" checked> Dò hình chính xác (thêm 1 lượt AI / trang có hình)</label><label><input type="checkbox" id="qH"> Bỏ đầu / chân trang</label></div>
+    ${SRC.length ? `<div class="card" style="padding:10px 12px;margin:0 0 8px;background:#f8faff"><div class="row" style="margin-bottom:6px"><b class="small">${ic('image', 15)} Trang / ảnh đã có trên web (${SRC.length})</b><span class="small muted">– OCR thẳng, không cần tải lại file${SRC.length > ON.size ? '; ảnh nằm trong nội dung (thường là hình vẽ) mặc định không chọn' : ''}</span><span class="sp"></span><label class="small"><input type="checkbox" id="qSa" ${ON.size === SRC.length ? 'checked' : ''}> Chọn tất cả</label></div><div class="row" style="gap:6px;flex-wrap:wrap;max-height:150px;overflow:auto">${SRC.map((id, i) => `<label style="position:relative;cursor:pointer"><img data-img="${id}" style="height:96px;border:1px solid var(--line);border-radius:6px;background:#fff"><input type="checkbox" class="qS" value="${id}" ${ON.has(id) ? 'checked' : ''} style="position:absolute;top:4px;left:4px"><span class="pill xs" style="position:absolute;bottom:4px;right:4px">${i + 1}</span></label>`).join('')}</div></div>` : ''}
+    <div class="row"><label class="btn ${SRC.length ? '' : 'acc'}">${ic('upload', 16)} ${SRC.length ? 'Hoặc chọn file khác' : 'Chọn file PDF / ảnh'}<input type="file" id="qF" class="hide" accept=".pdf,image/*" multiple></label><span class="small muted" id="qFn">${FILES.length ? 'Dùng file vừa đưa lên: <b>' + esc(FILES.map(f => f.name).join(', ')) + '</b>' : 'Có thể chọn nhiều ảnh, hoặc dán ảnh (Ctrl+V)'}</span></div>
+    <div class="row small" style="margin-top:8px"><label>Trang (PDF) <input id="qR" class="inp" style="display:inline-block;width:140px;padding:4px 8px" placeholder="VD: 1-3, 5 (trống = tất cả)"></label><label><input type="checkbox" id="qD" checked> Dò hình chính xác (thêm 1 lượt AI / trang có hình)</label><label><input type="checkbox" id="qH"> Bỏ đầu / chân trang</label><label title="Bỏ qua kết quả đã lưu, đọc lại bằng AI"><input type="checkbox" id="qFr"> OCR lại trang đã làm</label></div>
     <div class="row" style="margin-top:8px"><button class="btn pri" id="qGo">${ic('wand', 16)} Bắt đầu OCR</button><button class="btn hide" id="qStop">Dừng</button><span class="sp"></span><span class="small" id="qSt"></span></div>
     <div class="progress hide" id="qB" style="margin-top:8px"><i style="width:0"></i></div>
     <div class="editor" style="margin-top:10px"><div><div class="tb"></div><textarea id="qTx" class="inp mono" style="min-height:300px" placeholder="Kết quả OCR hiện ở đây – sửa trực tiếp được (công thức trong $...$, hình dạng ![hình](img:…))."></textarea></div><div><div class="small muted" id="qCnt" style="margin-bottom:6px"></div><div id="qPv" class="pv"></div></div></div>
-    <div class="mact"><button class="btn" data-close>Đóng</button><button class="btn" id="qWm" title="Tải file Word, công thức là đối tượng MathType (nhấp đúp để sửa trong Word)">${ic('download', 15)} Word (MathType)</button><button class="btn" id="qWe" title="Tải file Word, công thức Word Equation">${ic('download', 15)} Word (Equation)</button>${opt.onUse ? `<button class="btn pri" id="qUse">${ic('check', 16)} ${esc(opt.useLabel || (kind === 'outline' ? 'Đưa vào đề cương' : 'Đưa vào đề'))}</button>` : ''}</div>`, { wide: true, sticky: true });
+    <div class="mact"><button class="btn" data-close>Đóng</button><button class="btn" id="qTex" title="Tải LaTeX (.tex, kèm hình trong file .zip) – chuyển ngay trên máy, không tốn lượt AI">${ic('download', 15)} LaTeX</button><button class="btn" id="qWm" title="Tải file Word, công thức là đối tượng MathType (nhấp đúp để sửa trong Word)">${ic('download', 15)} Word (MathType)</button><button class="btn" id="qWe" title="Tải file Word, công thức Word Equation">${ic('download', 15)} Word (Equation)</button>${opt.onUse ? `<button class="btn pri" id="qUse">${ic('check', 16)} ${esc(opt.useLabel || (kind === 'outline' ? 'Đưa vào đề cương' : 'Đưa vào đề'))}</button>` : ''}</div>`, { wide: true, sticky: true });
   const ta = m.querySelector('#qTx'), st = m.querySelector('#qSt'), bar = m.querySelector('#qB');
   const up = () => { const qs = parseQuestions(ta.value); m.querySelector('#qCnt').textContent = ta.value.trim() ? (qs.length ? `Nhận dạng được ${qs.length} câu hỏi` : 'Chưa nhận dạng câu hỏi (vẫn dùng được làm đề cương)') : ''; m.querySelector('#qPv').innerHTML = kind === 'outline' || !qs.length ? `<div class="oldoc">${richDoc(olShow(ta.value || '', true))}</div>` : previewHTML(qs); };
   attachEditor(ta, up); up();
@@ -6685,21 +6783,26 @@ async function ocrModal(opt = {}) {
   m.addEventListener('paste', e => { const fs = [...(e.clipboardData?.files || [])].filter(f => /^image\//.test(f.type)); if (fs.length && e.target !== ta) { e.preventDefault(); setFiles(fs.map((f, i) => new File([f], `anh-dan-${i + 1}.png`, { type: f.type }))); } });
   m.querySelector('#qStop').onclick = () => { stop = true; st.textContent = 'Đang dừng…'; };
   m.querySelector('#qGo').onclick = e => busy(e.currentTarget, async () => {
-    if (!FILES.length) throw new Error('Hãy chọn file PDF hoặc ảnh');
+    const pick = [...m.querySelectorAll('.qS:checked')].map(x => x.value);
+    if (!FILES.length && !pick.length) throw new Error('Hãy chọn trang / ảnh trên web hoặc chọn file PDF / ảnh');
     const G2 = await ocrGuard(); if (!G2) return;
     bar.classList.remove('hide'); st.textContent = 'Đang đọc file…';
-    let pages = await ocrPagesFrom(FILES, m.querySelector('#qR').value.trim(), t => st.textContent = t);
+    let pages = [...pick.map((id, i) => ({ img: id, name: `ảnh ${SRC.indexOf(id) + 1}` })), ...await ocrPagesFrom(FILES, m.querySelector('#qR').value.trim(), t => st.textContent = t)];
     if (!pages.length) throw new Error('Không có trang nào để OCR');
     if (G2.left >= 0 && pages.length > G2.left) { if (!await ask(`Gói của bạn lần này chỉ còn được OCR <b>${G2.left}</b> trang (tài liệu có ${pages.length} trang). OCR ${G2.left} trang đầu?`, 'OCR')) return; pages = pages.slice(0, G2.left); }
     stop = false; m.querySelector('#qStop').classList.remove('hide'); const t0 = Date.now();
-    const outs = await aiPool(pages.map((pg, i) => async () => { if (stop) return null; return ocrPage(pg, { detect: m.querySelector('#qD').checked, noHF: m.querySelector('#qH').checked }); }), (d, n) => { bar.firstElementChild.style.width = (d / n * 100) + '%'; st.textContent = `Đã OCR ${d}/${n} trang…`; });
+    const oo = { detect: m.querySelector('#qD').checked, noHF: m.querySelector('#qH').checked, fresh: m.querySelector('#qFr').checked };
+    const res = await aiPool(pages.map((pg, i) => async () => { if (stop) return null; return ocrPage(pg, oo); }), (d, n) => { bar.firstElementChild.style.width = (d / n * 100) + '%'; st.textContent = `Đã OCR ${d}/${n} trang…`; });
     m.querySelector('#qStop').classList.add('hide');
-    const ok = outs.filter(x => x != null).length; await ocrCharge(ok);
+    const outs = res.map(r => r && r.text); const nc = res.filter(r => r && r.cached).length;
+    const ok = outs.filter(x => x != null).length; await ocrCharge(ok - nc);
     const txt = outs.map((o, i) => o == null ? `\n[Trang ${pages[i].name}: chưa OCR được – thử lại]\n` : o).join('\n\n');
     ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + txt; up();
-    st.textContent = `Xong ${ok}/${pages.length} trang trong ${Math.round((Date.now() - t0) / 1000)} giây`; toast(`OCR xong ${ok}/${pages.length} trang – kiểm tra lại trước khi dùng`, ok ? 'ok' : 'bad');
+    st.textContent = `Xong ${ok}/${pages.length} trang trong ${Math.round((Date.now() - t0) / 1000)} giây${nc ? ` · ${nc} trang lấy lại kết quả cũ (không tốn lượt AI)` : ''}`; toast(`OCR xong ${ok}/${pages.length} trang – kiểm tra lại trước khi dùng`, ok ? 'ok' : 'bad');
   });
-  const nm = () => (FILES[0]?.name || 'Tai_lieu').replace(/\.[^.]+$/, '');
+  const nm = () => (FILES[0]?.name || opt.name || 'Tai_lieu').replace(/\.[^.]+$/, '');
+  m.querySelector('#qTex').onclick = e => busy(e.currentTarget, async () => { if (!ta.value.trim()) throw new Error('Chưa có nội dung'); await texDownload(ta.value, nm()); });
+  m.querySelector('#qSa')?.addEventListener('change', e => m.querySelectorAll('.qS').forEach(x => x.checked = e.target.checked));
   m.querySelector('#qWm').onclick = e => busy(e.currentTarget, async () => { if (!ta.value.trim()) throw new Error('Chưa có nội dung'); await ocrWord(ta.value, 'mathtype', nm()); });
   m.querySelector('#qWe').onclick = e => busy(e.currentTarget, async () => { if (!ta.value.trim()) throw new Error('Chưa có nội dung'); await ocrWord(ta.value, 'equation', nm()); });
   if (opt.onUse) m.querySelector('#qUse').onclick = () => { if (!ta.value.trim()) return toast('Chưa có nội dung', 'bad'); opt.onUse(ta.value, nm()); m.remove(); };
