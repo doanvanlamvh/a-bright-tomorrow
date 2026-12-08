@@ -2134,6 +2134,49 @@ async function registerBox(fbUser) {
     vLogin(role === 'student' && APP.autoApproveStudents ? 'Đăng ký thành công, mời em đăng nhập.' : 'Đăng ký thành công! Tài khoản sẽ dùng được sau khi giáo viên / quản trị duyệt.');
   });
 }
+// ---------- Đăng nhập Google chạy được cả trên điện thoại ----------
+// Trình duyệt nhúng trong ứng dụng (Zalo, Facebook, Messenger, TikTok…) bị Google chặn đăng nhập (lỗi 403 disallowed_useragent)
+function inAppBrowser() {
+  const u = navigator.userAgent || '';
+  const L = [[/Zalo/i, 'Zalo'], [/FBAN|FBAV|FB_IAB|FBIOS/i, 'Facebook'], [/Messenger/i, 'Messenger'], [/Instagram/i, 'Instagram'], [/Line\//i, 'LINE'], [/musical_ly|TikTok|BytedanceWebview/i, 'TikTok'], [/Twitter/i, 'Twitter'], [/MicroMessenger/i, 'WeChat'], [/Snapchat/i, 'Snapchat'], [/; wv\)/i, 'một ứng dụng (WebView)']];
+  for (const [r, n] of L) if (r.test(u)) return n;
+  if (/iPhone|iPad|iPod/i.test(u) && !/Safari\//i.test(u) && !/CriOS|FxiOS|EdgiOS/i.test(u)) return 'một ứng dụng (WebView)';
+  return '';
+}
+const isMobile = () => /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent || ''));
+const AUTH_MSG = {
+  'auth/popup-closed-by-user': 'Bạn đã đóng cửa sổ đăng nhập Google.', 'auth/cancelled-popup-request': 'Đang có một cửa sổ đăng nhập khác mở.',
+  'auth/network-request-failed': 'Mất kết nối mạng – kiểm tra Wi-Fi / 4G rồi thử lại.', 'auth/too-many-requests': 'Thử đăng nhập quá nhiều lần, chờ vài phút rồi thử lại.',
+  'auth/unauthorized-domain': 'Tên miền web này chưa được cho phép đăng nhập Google (Firebase → Authentication → Settings → Authorized domains).',
+  'auth/user-disabled': 'Tài khoản đã bị khoá.', 'auth/wrong-password': 'Sai mật khẩu.', 'auth/invalid-credential': 'Email hoặc mật khẩu không đúng.', 'auth/user-not-found': 'Email chưa đăng ký.',
+  'auth/invalid-email': 'Email không hợp lệ.', 'auth/email-already-in-use': 'Email đã có tài khoản – hãy bấm Đăng nhập.', 'auth/weak-password': 'Mật khẩu tối thiểu 6 ký tự.',
+  'auth/web-storage-unsupported': 'Trình duyệt đang chặn lưu dữ liệu (chế độ ẩn danh / chặn cookie). Hãy mở bằng Chrome hoặc Safari thường.'
+};
+function authErr(e) { const c = e && e.code || ''; toast(AUTH_MSG[c] || ('Đăng nhập không thành công: ' + (e && e.message || e)), 'bad'); }
+function inAppHelp(app) {
+  const url = location.href.split('#')[0]; const android = /Android/i.test(navigator.userAgent);
+  const intent = 'intent://' + url.replace(/^https?:\/\//, '') + '#Intent;scheme=https;package=com.android.chrome;end';
+  modal(`<h3>${ic('help', 20)} Mở web bằng ${android ? 'Chrome' : 'Safari'} để đăng nhập Google</h3>
+    <p>Bạn đang mở web trong <b>${esc(app)}</b>. Google <b>không cho đăng nhập</b> trong trình duyệt của các ứng dụng này (báo lỗi đỏ “403 disallowed_useragent” rồi trắng màn hình).</p>
+    ${android ? `<p><a class="btn pri block" href="${esc(intent)}">${ic('send', 16)} Mở bằng Chrome</a></p>` : `<ol class="small" style="padding-left:18px"><li>Bấm nút <b>⋯</b> (hoặc biểu tượng la bàn / chia sẻ) ở góc màn hình.</li><li>Chọn <b>“Mở bằng Safari”</b> / <b>“Mở trong trình duyệt”</b>.</li></ol>`}
+    <div class="row" style="gap:6px"><input class="inp mono" id="iaU" value="${esc(url)}" readonly style="flex:1"><button class="btn" id="iaC">${ic('clipboard', 15)} Sao chép link</button></div>
+    <p class="small muted" style="margin-top:8px">Hoặc dán link vào Chrome / Safari. Học sinh có <b>tên đăng nhập & mật khẩu</b> do thầy cô cấp vẫn đăng nhập được ngay tại đây.</p>
+    <div class="mact"><button class="btn" data-close>Đóng</button></div>`);
+  $('#iaC').onclick = async () => { try { await navigator.clipboard.writeText(url); } catch (e) { $('#iaU').select(); document.execCommand('copy'); } toast('Đã sao chép link – dán vào Chrome / Safari', 'ok'); };
+}
+function googleLogin() {
+  const app = inAppBrowser(); if (app) return inAppHelp(app);
+  const A = firebase.auth(); const pv = new firebase.auth.GoogleAuthProvider(); pv.setCustomParameters({ prompt: 'select_account' });
+  // Gọi popup NGAY trong thao tác bấm (điện thoại chặn popup nếu có chờ trước đó); popup bị chặn → chuyển trang (redirect)
+  A.signInWithPopup(pv).catch(e => {
+    const c = e && e.code || '';
+    if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request'].includes(c) || (c === 'auth/internal-error' && isMobile())) {
+      toast('Đang chuyển sang trang đăng nhập Google…'); lsSet('gredir', Date.now());
+      return A.signInWithRedirect(pv).catch(authErr);
+    }
+    if (c !== 'auth/popup-closed-by-user') authErr(e);
+  });
+}
 function fbLoginBox() {
   $('#lgBox').innerHTML = userPassForm() + `<div class="or">hoặc</div><button class="gbtn" id="bG"><svg width="18" height="18" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Đăng nhập bằng Google</button>
     <div class="or">hoặc email</div>
@@ -2141,9 +2184,10 @@ function fbLoginBox() {
     <div class="fld"><label>Mật khẩu email</label>${pwInput('lep')}</div>
     <div class="row"><button class="btn pri" style="flex:1" id="bE">Đăng nhập</button><button class="btn" style="flex:1" id="bEr">Tạo tài khoản</button></div>`;
   bindUserPass();
-  $('#bG').onclick = () => firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e => toast(e.message, 'bad'));
-  $('#bE').onclick = () => firebase.auth().signInWithEmailAndPassword($('#le').value.trim(), $('#lep').value).catch(e => toast(e.message, 'bad'));
-  $('#bEr').onclick = () => firebase.auth().createUserWithEmailAndPassword($('#le').value.trim(), $('#lep').value).catch(e => toast(e.message, 'bad'));
+  $('#bG').onclick = googleLogin;
+  if (inAppBrowser()) $('#bG').insertAdjacentHTML('afterend', `<div class="warnbox small" style="margin-top:8px">${ic('help', 14)} Bạn đang mở web trong <b>${esc(inAppBrowser())}</b> – Google không cho đăng nhập ở đây. Bấm nút Google để xem cách mở bằng Chrome / Safari, hoặc đăng nhập bằng <b>tên đăng nhập & mật khẩu</b> ở trên.</div>`);
+  $('#bE').onclick = () => firebase.auth().signInWithEmailAndPassword($('#le').value.trim(), $('#lep').value).catch(e => authErr(e));
+  $('#bEr').onclick = () => firebase.auth().createUserWithEmailAndPassword($('#le').value.trim(), $('#lep').value).catch(e => authErr(e));
 }
 function vPending() {
   root().innerHTML = `<div class="login">${loginArt()}<div class="login-side"><div class="login-card center">
@@ -2158,8 +2202,20 @@ async function boot() {
       const v = '10.12.2';
       for (const m of ['app', 'auth', 'firestore']) await loadScript(`https://www.gstatic.com/firebasejs/${v}/firebase-${m}-compat.js`);
       firebase.initializeApp(APP.firebase); FireStore.db = firebase.firestore(); Store = FireStore;
-    } catch (e) { root().innerHTML = `<div class="loading">Không kết nối được Firebase: ${esc(e.message)}</div>`; return; }
-    firebase.auth().onAuthStateChanged(async u => {
+      // Safari ẩn danh / trình duyệt chặn lưu trữ: không lưu được phiên lâu dài thì dùng phiên tạm
+      try { await firebase.auth().setPersistence(firebase.auth.Auth.Persistence.LOCAL); } catch (e) { try { await firebase.auth().setPersistence(firebase.auth.Auth.Persistence.SESSION); } catch (e2) { } }
+      if (lsGet('gredir')) { lsDel('gredir'); firebase.auth().getRedirectResult().catch(e => setTimeout(() => authErr(e), 800)); }
+    } catch (e) { root().innerHTML = `<div class="loading">Không kết nối được Firebase: ${esc(e.message)} <button class="btn sm" onclick="location.reload()">Tải lại</button></div>`; return; }
+    firebase.auth().onAuthStateChanged(u => authChanged(u).catch(e => { console.error(e); vLogin(); setTimeout(() => toast('Không tải được hồ sơ tài khoản: ' + (e.message || e) + ' – thử đăng nhập lại', 'bad'), 300); }));
+    return;
+  }
+  await seedLocal();
+  const sid = lsGet('session'); if (sid) ME = await Store.get('users', sid);
+  ME && ME.approved ? startApp() : vLogin();
+}
+async function authChanged(u) {
+  {
+    {
       if (LOGGING_IN) return;
       if (!u) { ME = null; return vLogin(); }
       Store.invalidate();
@@ -2168,13 +2224,11 @@ async function boot() {
       if (!doc && u.email) { const pre = (await Store.all('users')).find(x => x.email && x.email.toLowerCase() === u.email.toLowerCase() && x.id !== u.uid); if (pre) { doc = { ...pre, id: u.uid, approved: true }; await Store.put('users', doc); await Store.del('users', pre.id); } }
       if (!doc) { vLogin(); return registerBox(u); }
       ME = doc; ME.approved ? startApp() : vPending();
-    });
-    return;
+    }
   }
-  await seedLocal();
-  const sid = lsGet('session'); if (sid) ME = await Store.get('users', sid);
-  ME && ME.approved ? startApp() : vLogin();
 }
+// Lỗi bất ngờ làm trắng màn hình → hiện thông báo và nút tải lại thay vì trang trắng
+window.addEventListener('error', e => { const r = document.getElementById('root'); if (r && !r.children.length) r.innerHTML = `<div class="loading" style="flex-direction:column;gap:10px;text-align:center;padding:20px">Có lỗi khi tải trang: ${esc(e.message || '')}<button class="btn pri" onclick="location.reload()">Tải lại trang</button></div>`; });
 
 /* =====================================================================
    11. KHUNG ỨNG DỤNG & ĐIỀU HƯỚNG
