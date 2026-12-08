@@ -579,9 +579,20 @@ async function busy(btn, fn) { const h = btn.innerHTML; btn.disabled = true; btn
 /* =====================================================================
    3. HIỂN THỊ CÔNG THỨC TOÁN (KaTeX)
    ===================================================================== */
+// Sửa lệnh LaTeX bị dính chữ khi chuyển từ Word: \parallelCD → \parallel CD, \angleD → \angle D, \inAB → \in AB,
+// \perpAB → \perp AB, \DeltaAMB → \Delta AMB (chỉ xử lí nhóm kí hiệu này; lệnh hợp lệ như \infty, \int, \triangleq giữ nguyên)
+const TEX_GLUE = ['parallel', 'nparallel', 'angle', 'notin', 'perp', 'Delta', 'triangle', 'in'];
+const TEX_KEEP = new Set(['int', 'infty', 'inf', 'injlim', 'intop', 'intercal', 'triangleq', 'triangleleft', 'triangleright', 'trianglelefteq', 'trianglerighteq', 'triangledown']);
+function texGlue(t) {
+  return String(t).replace(/\\([A-Za-z]+)/g, (m, name) => {
+    if (TEX_KEEP.has(name) || TEX_GLUE.includes(name)) return m;
+    const p = TEX_GLUE.find(c => name.startsWith(c) && name.length > c.length);
+    return p ? `\\${p} ${name.slice(p.length)}` : m;
+  });
+}
 function katexHtml(tex, disp) {
   // Dấu phẩy thập phân kiểu Việt Nam: 2,5 → 2{,}5 (không bị giãn khoảng)
-  const t = tex.replace(/(\d),(?=\d)/g, '$1{,}');
+  const t = texGlue(tex).replace(/(\d),(?=\d)/g, '$1{,}');
   if (window.katex) {
     try { const h = katex.renderToString(t, { displayMode: disp, throwOnError: false, strict: 'ignore', trust: false }); return disp ? `<span class="mathd">${h}</span>` : h; }
     catch (e) { return `<code>${esc(tex)}</code>`; }
@@ -771,7 +782,7 @@ function buildQ(c, section) {
   return q;
 }
 function parseQuestions(text) {
-  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  const lines = texGlue(String(text || '')).replace(/\r/g, '').split('\n');
   const qs = []; let cur = null, section = null;
   const flush = () => { if (cur) qs.push(buildQ(cur, section)); cur = null; };
   for (const raw of lines) {
@@ -1679,7 +1690,7 @@ async function docxBlocks(arrayBuffer, saveImage) {
       }
     }
     await walk(p);
-    return out.normalize('NFC').replace(/ /g, ' ').replace(/[ ]+\n/g, '\n');
+    return texGlue(out.normalize('NFC').replace(/ /g, ' ').replace(/[ ]+\n/g, '\n'));
   }
   // Đánh số tự động của Word (Câu 1., a), A. …) → chèn thành chữ
   const NUM = { abs: {}, num: {}, sty: {}, cnt: {}, used: {} };
