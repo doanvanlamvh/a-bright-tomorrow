@@ -793,7 +793,8 @@ function buildQ(c, section) {
   return q;
 }
 function parseQuestions(text) {
-  const lines = texGlue(String(text || '')).replace(/\r/g, '').split('\n');
+  const SK = splitKeySection(texGlue(String(text || '')).replace(/\r/g, '')); // bảng đáp án ở cuối đề (nếu có)
+  const lines = SK.body.split('\n');
   const qs = []; let cur = null, section = null;
   const flush = () => { if (cur) qs.push(buildQ(cur, section)); cur = null; };
   for (const raw of lines) {
@@ -812,6 +813,7 @@ function parseQuestions(text) {
     if (cur) cur.lines.push(line);
   }
   flush();
+  if (SK.key) try { applyKeyText(SK.key, qs); } catch (e) { console.warn(e); }
   return qs;
 }
 function qToText(q, n = 1) {
@@ -1765,7 +1767,7 @@ function tblToLines(rows) {
 }
 function splitExams(blocks) {
   const exams = []; let cur = null; let mode = 'exam';
-  const nw = () => { cur = { meta: {}, lines: [], key: [], keyText: [] }; exams.push(cur); mode = 'exam'; };
+  const nw = () => { cur = { meta: {}, lines: [], key: [], keyText: [], keyBlocks: [] }; exams.push(cur); mode = 'exam'; };
   nw();
   const hasQ = () => cur.lines.some(l => RX_Q.test(l));
   for (const b of blocks) {
@@ -1783,7 +1785,7 @@ function splitExams(blocks) {
     }
     if (/^\s*(DAP AN|HUONG DAN CHAM|HDC\b|BANG DAP AN)/.test(na) && hasQ() && !(mode === 'exam' && /^\s*dap an\s*:\s*\S/i.test(na) && !/^\s*dap an\s*:\s*(phan\b|va\b|de\b)/i.test(na))) { mode = 'key'; continue; }
     if (mode === 'exam') { if (texts) cur.lines.push(...texts[0].split('\n')); else cur.lines.push(...tblToLines(b.rows)); }
-    else if (mode === 'key' || mode === 'after') { if (b.t === 'tbl') cur.key.push(...b.rows); else cur.keyText.push(b.text); if (/DAP AN|HUONG DAN/.test(na)) mode = 'key'; }
+    else if (mode === 'key' || mode === 'after') { cur.keyBlocks.push(b); if (b.t === 'tbl') cur.key.push(...b.rows); else cur.keyText.push(b.text); if (/DAP AN|HUONG DAN/.test(na)) mode = 'key'; }
   }
   return exams.filter(e => e.lines.some(l => RX_Q.test(l)));
 }
@@ -1974,12 +1976,166 @@ async function importDocx(arrayBuffer, saveImage) {
   const { blocks, stats } = await docxBlocks(arrayBuffer, saveImage);
   const exams = splitExams(blocks).map(ex => {
     const qs = parseQuestions(ex.lines.join('\n'));
-    const keyed = applyKey(ex, qs);
+    let keyed = applyKey(ex, qs);
+    try { const T = keyTablesFromBlocks(ex.keyBlocks); const st = applyKeyFacts(keyFacts(T), qs, T.notes); keyed = Math.max(keyed || 0, st.total); } catch (e) { console.warn(e); }
     const sc = partScoring(ex.lines);
     let n = 0; const text = groupByType(qs).map(p => p.list.map(q => qToText(q, ++n)).join('\n')).join('\n');
     return { ...ex.meta, questions: qs, keyed, scoring: sc, text };
   });
   return { exams, stats, rawText: blocks.map(b => b.t === 'p' ? b.text : tblToLines(b.rows).join('\n')).join('\n') };
+}
+
+
+/* =====================================================================
+   BẢNG ĐÁP ÁN: đọc bảng đáp án (Word / chữ dán / ảnh) → gán đáp án đúng cho các câu
+   Phần I (A–D) · Phần II (Đúng/Sai hoặc Đ/S) · Phần III (đáp số). Bảng ngang hoặc dọc,
+   đánh số câu theo từng phần (Câu 1 của Phần II = câu Đúng/Sai thứ nhất) hoặc đánh số liên tục.
+   ===================================================================== */
+const KEY_HEAD_RX = /^\s*(?:\d+[.)]\s*)?(bang\s+)?(dap\s*an|huong\s*dan\s*cham|hdc)\b(?!\s*:\s*[^\s:])[^:]{0,60}:?\s*$/i;
+const kTxt = c => String(c ?? '').replace(/\\text\{([^}]*)\}/g, '$1').replace(/\\textbf\{([^}]*)\}/g, '$1').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
+const kNa = c => noAcc(kTxt(c).replace(/\$/g, '')).toLowerCase().trim();
+const kQNum = c => { const m = kNa(c).match(/^(?:cau|c)?\s*(\d{1,3})\s*[.:]?$/); return m ? +m[1] : null; };
+const kTF = c => { const v = kTxt(c).normalize('NFC').toLowerCase().replace(/[.\s$]/g, ''); if (/^(đúng|đ|dung|t|true)$/.test(v)) return true; if (/^(sai|s|f|false)$/.test(v)) return false; return null; }; // chữ D (không gạch) là phương án D, không phải Đúng
+const kMC = c => { const m = kNa(c).toUpperCase().replace(/\s/g, '').match(/^\(?([A-D])[.)]?$/); return m ? 'ABCD'.indexOf(m[1]) : null; };
+const kLetter = c => { const m = kNa(c).match(/^\(?([a-d])\)?\.?$/); return m ? 'abcd'.indexOf(m[1]) : null; };
+const kPart = s => { const t = kNa(s); if (/dung\s*[-–—/]?\s*sai/.test(t)) return 'tf'; if (/tra\s*loi\s*ngan|dien\s*dap\s*so/.test(t)) return 'sa'; if (/tu\s*luan/.test(t)) return 'es'; if (/nhieu\s*phuong\s*an|lua\s*chon|trac\s*nghiem/.test(t)) return 'mc'; const m = t.match(/phan\s+(iv|iii|ii|i|[1-4])\b/); return m ? { i: 'mc', ii: 'tf', iii: 'sa', iv: 'es', 1: 'mc', 2: 'tf', 3: 'sa', 4: 'es' }[m[1]] : null; };
+const kSkip = c => /^(diem|so diem|thang diem|ghi chu)/.test(kNa(c));
+function kVal(c) { // đáp số trả lời ngắn: giữ LaTeX, bỏ khoảng trắng trong số, dấu trừ unicode
+  let v = String(c ?? '').trim().replace(/[−–]/g, '-');
+  v = v.replace(/\$([^$]*)\$/g, (m, x) => '$' + x.replace(/(\d)\s*([,.])\s*(\d)/g, '$1$2$3').replace(/\{,\}/g, ',').trim() + '$');
+  if (!/\$/.test(v)) v = v.replace(/(\d)\s*([,.])\s*(\d)/g, '$1$2$3');
+  return keyAlts(v) || v.replace(/\$/g, '').trim();
+}
+// Chuyển chữ (bảng Markdown |…|, bảng tab, \begin{array}, dòng "Câu 1 2 3" + "Đáp án A B C") → các bảng
+function keyTablesFromText(text) {
+  const out = []; let hint = null, tbl = null; const notes = [];
+  const push = rows => { if (rows.length) out.push({ rows, hint }); };
+  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const L = lines[i]; const t = L.trim();
+    if (/\\begin\{array\}/.test(t)) { if (tbl) { push(tbl); tbl = null; } const body = t.replace(/^\$*\s*\\begin\{array\}\{[^}]*\}/, '').replace(/\\end\{array\}\s*\$*$/, ''); push(body.split(/\\\\/).map(r => r.replace(/\\hline/g, '').split('&').map(c => c.trim())).filter(r => r.some(Boolean))); continue; }
+    if (/\|/.test(t) && t.split('|').length > 2) { if (/^\|?\s*:?-{2,}/.test(t.replace(/\s/g, '').replace(/^\|/, ''))) continue; const r = t.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim()); (tbl = tbl || []).push(r); continue; }
+    if (/\t/.test(L) && L.split('\t').filter(x => x.trim()).length > 2) { (tbl = tbl || []).push(L.split('\t').map(c => c.trim())); continue; }
+    if (tbl) { push(tbl); tbl = null; }
+    if (!t) continue;
+    // "Câu: 1 2 3 …" + "Đáp án: A B C …"
+    const hm = t.match(/^(c[aâ]u|cau)\s*:?\s+((?:\d+\s+){2,}\d+)\s*$/i);
+    if (hm && lines[i + 1] && /^(đ[aá]p\s*[aá]n|dap an|da)\s*:?\s+/i.test(noAcc(lines[i + 1].trim()) + ' ')) { const nums = hm[2].trim().split(/\s+/); const vals = lines[i + 1].trim().replace(/^\S+\s*\S*\s*:?\s*/, '').split(/\s+/); push([['Câu', ...nums], ['Đáp án', ...vals]]); i++; continue; }
+    // "1.D 2.C 3-B …"
+    const inl = [...t.matchAll(/(?:^|[\s,;])(?:c[aâ]u\s*)?(\d{1,3})\s*[.\-:)]\s*([A-D])(?=$|[\s,;.])/gi)];
+    if (inl.length >= 3) { push([['Câu', ...inl.map(m => m[1])], ['Đáp án', ...inl.map(m => m[2].toUpperCase())]]); continue; }
+    const p = kPart(t); if (p && t.length < 120 && !/\d+\s*[.\-:)]\s*[A-D]\b/.test(t)) hint = p;
+    const nm = noAcc(t).match(/^ghi chu[^:]*?cau\s*(\d+)\s*(?:phan\s*(iv|iii|ii|i|\d))?[^:]*:(.*)$/i);
+    if (nm && /hoac/i.test(noAcc(nm[3]))) notes.push({ n: +nm[1], part: nm[2] ? kPart('phan ' + nm[2]) : 'sa', text: t.slice(t.indexOf(':') + 1) });
+  }
+  if (tbl) push(tbl);
+  out.notes = notes; return out;
+}
+function keyTablesFromBlocks(blocks) { // từ file Word: đoạn văn + bảng
+  const out = []; let hint = null; const notes = [];
+  for (const b of blocks || []) {
+    if (b.t === 'tbl') { out.push({ rows: b.rows, hint }); continue; }
+    const sub = keyTablesFromText(b.text); sub.forEach(x => out.push({ rows: x.rows, hint: x.hint || hint })); notes.push(...sub.notes);
+    const p = kPart(b.text); if (p && b.text.length < 140) hint = p;
+  }
+  out.notes = notes; return out;
+}
+// Bảng → danh sách "sự kiện" {part, n, st (ý a-d), v}
+function keyFacts(tables) {
+  const facts = [];
+  for (const T of tables) {
+    const rows = (T.rows || []).map(r => r.map(c => kTxt(c))).filter(r => r.some(Boolean)); if (!rows.length) continue;
+    let part = kPart(rows[0][0] || '') || T.hint; let found = false;
+    // Bảng ngang: hàng tiêu đề có ≥2 ô "Câu k"/"k"
+    let head = null;
+    for (const r of rows) {
+      const qn = r.map(kQNum); const nQ = qn.slice(1).filter(x => x != null).length;
+      if ((nQ >= 1 && /^(cau|phan|stt|$)/.test(kNa(r[0])) && qn[0] == null) || r.slice(1).filter(c => /^cau\s*\d/.test(kNa(c))).length >= 2) { head = qn; const p = kPart(r[0]); if (p) part = p; continue; }
+      if (!head || kSkip(r[0])) continue;
+      const st = kLetter(r[0]);
+      r.forEach((c, j) => { if (j === 0 || head[j] == null || !c) return; facts.push({ part, n: head[j], st: st != null ? st : null, v: c }); found = true; });
+    }
+    if (found) continue;
+    // Bảng dọc: mỗi hàng một câu (Câu | Đáp án) hoặc (Câu | a) | b) | c) | d)) hoặc (Câu | ý | Đúng/Sai)
+    let colSt = null, curN = null;
+    for (const r of rows) {
+      const lt = r.map(kLetter); if (lt.filter(x => x != null).length >= 2 && kQNum(r[0]) == null) { colSt = lt; continue; }
+      const p = kPart(r[0]); if (p && r.slice(1).every(c => !c || kQNum(c) == null)) { part = p; }
+      const n = kQNum(r[0]); if (n != null) curN = n; else if (r[0] && kLetter(r[0]) == null) { if (!p) curN = null; continue; }
+      if (curN == null) continue;
+      const cells = r.slice(1);
+      if (colSt) { cells.forEach((c, j) => { if (colSt[j + 1] != null && c) facts.push({ part, n: curN, st: colSt[j + 1], v: c }); }); continue; }
+      const li = kLetter(r[0]) != null ? -1 : cells.findIndex(c => kLetter(c) != null);
+      if (kLetter(r[0]) != null) { const v = cells.find(c => kTF(c) != null); if (v) facts.push({ part: part || 'tf', n: curN, st: kLetter(r[0]), v }); continue; }
+      if (li >= 0) { const v = cells.slice(li + 1).find(c => kTF(c) != null); if (v) facts.push({ part: part || 'tf', n: curN, st: kLetter(cells[li]), v }); continue; }
+      const v = cells.find(c => c && !kSkip(c) && !/^\s*[\d,.]+\s*(đ|điểm|d)\s*$/i.test(c)); if (v) facts.push({ part, n: curN, st: null, v });
+    }
+  }
+  return facts;
+}
+// Gán đáp án vào câu hỏi. Trả về thống kê.
+function applyKeyFacts(facts, qs, notes = []) {
+  const lists = { mc: qs.filter(q => q.type === 'mc'), tf: qs.filter(q => q.type === 'tf'), sa: qs.filter(q => q.type === 'sa'), es: qs.filter(q => q.type === 'es') };
+  const pick = (type, n) => { const L = lists[type] || []; return L.find(q => q.num === n && L.filter(x => x.num === n).length === 1) || L[n - 1] || null; };
+  const st = { mc: 0, tf: 0, sa: 0, miss: [] };
+  // đoán phần khi chưa rõ: theo giá trị
+  const groups = {}; facts.forEach(f => { const k = f.part || '?'; (groups[k] = groups[k] || []).push(f); });
+  for (const f of facts) {
+    let type = f.part;
+    if (!type || type === 'es') type = f.st != null || kTF(f.v) != null ? 'tf' : kMC(f.v) != null ? 'mc' : 'sa';
+    if (type === 'mc' && kMC(f.v) == null && kTF(f.v) != null) type = 'tf';
+    const q = pick(type, f.n); if (!q) { st.miss.push(`${type === 'mc' ? 'Phần I' : type === 'tf' ? 'Phần II' : 'Phần III'} câu ${f.n}`); continue; }
+    if (type === 'mc') { const a = kMC(f.v); if (a != null) { q.answer = q.options?.length ? Math.min(a, q.options.length - 1) : a; st.mc++; } }
+    else if (type === 'tf') {
+      if (f.st != null) { const v = kTF(f.v); if (v != null && q.statements[f.st]) { if (q.statements[f.st].ans == null || true) q.statements[f.st].ans = v; q._k = 1; } }
+      else { const toks = tfTokens(f.v); if (toks.length === q.statements.length) { toks.forEach((v, k) => q.statements[k].ans = v); q._k = 1; } }
+    } else if (type === 'sa') { const v = kVal(f.v); if (v) { q.answer = v; st.sa++; } }
+  }
+  lists.tf.forEach(q => { if (q._k) { st.tf++; delete q._k; } });
+  // Ghi chú: "Câu 3 Phần III: … 0,4 hoặc phân số 2/5" → thêm đáp án tương đương
+  for (const nt of notes) { const q = pick(nt.part || 'sa', nt.n); if (!q || q.type !== 'sa') continue; const alts = [...nt.text.matchAll(/\$([^$]+)\$/g)].map(m => kVal('$' + m[1] + '$')).filter(Boolean); if (alts.length) q.answer = [...new Set([...(String(q.answer || '').split('|').filter(Boolean)), ...alts.flatMap(a => a.split('|'))])].join('|'); }
+  st.total = st.mc + st.tf + st.sa; return st;
+}
+function applyKeyText(text, qs) { const T = keyTablesFromText(text); return applyKeyFacts(keyFacts(T), qs, T.notes); }
+// Tách phần "BẢNG ĐÁP ÁN" ở cuối đề (dạng chữ) ra khỏi đề và áp dụng
+function splitKeySection(text) {
+  const lines = String(text || '').split('\n'); let seenQ = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (RX_Q.test(lines[i])) { seenQ = true; continue; }
+    const na = noAcc(lines[i]).replace(/[#*_]/g, '').trim();
+    if (seenQ && KEY_HEAD_RX.test(na)) {
+      const rest = lines.slice(i + 1).join('\n');
+      // chỉ coi là bảng đáp án nếu phía sau có bảng / dòng đáp án, không có "Câu k." kèm lời giải dài
+      if (/\||\t|\\begin\{array\}|\d+\s*[.\-:)]\s*[A-D]\b|c[aâ]u\s*:?\s+\d+\s+\d+/i.test(rest)) return { body: lines.slice(0, i).join('\n'), key: rest };
+    }
+  }
+  return { body: text, key: '' };
+}
+// ---- Cửa sổ nhập bảng đáp án riêng (chữ dán / Word / ảnh) ----
+async function keyModal(getText, setText) {
+  const m = modal(`<h3>${ic('check', 20)} Nhập bảng đáp án</h3>
+    <p class="small muted" style="margin-top:-6px">Dán bảng đáp án (copy từ Word / Excel), chọn file Word chứa bảng đáp án, hoặc ảnh chụp bảng đáp án. Hiểu được: Phần I (A, B, C, D) · Phần II (Đúng / Sai hoặc Đ / S, bảng ngang hoặc dọc) · Phần III (đáp số) · dạng “1.D 2.C 3.A…”.</p>
+    <div class="row" style="gap:6px"><label class="btn sm acc">${ic('file', 15)} File Word (.docx)<input type="file" id="kW" class="hide" accept=".docx"></label>${ocrCan() ? `<label class="btn sm">${ic('image', 15)} Ảnh / PDF bảng đáp án (AI đọc)<input type="file" id="kI" class="hide" accept="image/*,.pdf"></label>` : ''}<span class="small muted" id="kSt"></span></div>
+    <textarea id="kTx" class="inp mono" style="min-height:180px;margin-top:8px" placeholder="VD:&#10;| Câu | 1 | 2 | 3 |&#10;| Đáp án | D | C | D |&#10;&#10;| Phần II | Câu 1 | Câu 2 |&#10;| a) | Sai | Đúng |&#10;| b) | Đ | S |&#10;&#10;| Phần III | Câu 1 | Câu 2 |&#10;| Đáp số | -17 | 0,4 |&#10;&#10;(Dán thẳng bảng từ Word cũng được)"></textarea>
+    <div id="kPv" class="small" style="margin-top:8px"></div>
+    <div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="kOk" disabled>${ic('check', 16)} Gán đáp án vào đề</button></div>`, { wide: true, sticky: true });
+  const ta = m.querySelector('#kTx'); let BLOCKS = null;
+  const run = () => {
+    const qs = parseQuestions(getText()); if (!qs.length) { m.querySelector('#kPv').innerHTML = '<div class="warnbox">Đề chưa có câu hỏi nào để gán đáp án.</div>'; return null; }
+    const T = BLOCKS ? keyTablesFromBlocks(BLOCKS) : keyTablesFromText(ta.value); const st = applyKeyFacts(keyFacts(T), qs, T.notes);
+    const cnt = t => qs.filter(q => q.type === t).length;
+    const mcK = qs.filter(q => q.type === 'mc').map((q, i) => `${i + 1}${q.answer != null ? 'ABCD'[q.answer] : '?'}`).join(' ');
+    const tfK = qs.filter(q => q.type === 'tf').map((q, i) => `${i + 1}:${q.statements.map(s => s.ans == null ? '?' : s.ans ? 'Đ' : 'S').join('')}`).join(' · ');
+    const saK = qs.filter(q => q.type === 'sa').map((q, i) => `${i + 1}: ${q.answer || '?'}`).join(' · ');
+    m.querySelector('#kPv').innerHTML = st.total ? `<div class="card" style="padding:10px 12px;background:#f0fdf4"><b>Nhận được ${st.total} đáp án</b>${cnt('mc') ? `<div>Phần I (${st.mc}/${cnt('mc')}): <span class="mono">${esc(mcK)}</span></div>` : ''}${cnt('tf') ? `<div>Phần II (${st.tf}/${cnt('tf')}): <span class="mono">${esc(tfK)}</span></div>` : ''}${cnt('sa') ? `<div>Phần III (${st.sa}/${cnt('sa')}): <span class="mono">${esc(saK)}</span></div>` : ''}${st.miss.length ? `<div class="muted">Không khớp câu nào trong đề: ${esc(st.miss.slice(0, 8).join(', '))}</div>` : ''}</div>` : (ta.value.trim() || BLOCKS ? '<div class="warnbox">Chưa đọc được đáp án nào – kiểm tra lại bảng.</div>' : '');
+    m.querySelector('#kOk').disabled = !st.total; return { qs, st };
+  };
+  ta.addEventListener('input', debounce(() => { BLOCKS = null; run(); }, 250));
+  ta.addEventListener('paste', e => { const h = e.clipboardData?.getData('text/html'); if (!h || !/<table/i.test(h)) return; e.preventDefault(); const d = new DOMParser().parseFromString(h, 'text/html'); const parts = []; d.body.querySelectorAll('table, p, h1, h2, h3, h4').forEach(el => { if (el.closest('table') && el.tagName !== 'TABLE') return; if (el.tagName === 'TABLE') parts.push([...el.rows].map(r => '| ' + [...r.cells].map(c => c.innerText.replace(/\s+/g, ' ').trim()).join(' | ') + ' |').join('\n')); else if (el.innerText.trim()) parts.push(el.innerText.trim()); }); insertText(ta, parts.join('\n\n')); BLOCKS = null; run(); });
+  m.querySelector('#kW').onchange = async e => { const f = e.target.files[0]; if (!f) return; e.target.value = ''; m.querySelector('#kSt').textContent = 'Đang đọc ' + f.name + '…'; try { await loadScript(JSZIP_URL); const { blocks } = await docxBlocks(await f.arrayBuffer(), saveDataImage); BLOCKS = blocks; ta.value = blocks.map(b => b.t === 'p' ? b.text : b.rows.map(r => '| ' + r.map(c => c.replace(/\n/g, ' ')).join(' | ') + ' |').join('\n')).join('\n'); BLOCKS = null; m.querySelector('#kSt').textContent = f.name; run(); } catch (er) { toast('Không đọc được file: ' + er.message, 'bad'); } };
+  m.querySelector('#kI')?.addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; e.target.value = ''; const G = await ocrGuard(); if (!G) return; if (!aiReady('pdf')) return toast('Chưa có khoá API Gemini', 'bad'); const st = m.querySelector('#kSt'); st.textContent = 'AI đang đọc bảng đáp án…';
+    try { const pages = (await ocrPagesFrom([f], '1-2')).slice(0, 2); let out = ''; for (const pg of pages) { const b64 = pg.canvas.toDataURL('image/jpeg', .92).split(',')[1]; out += cleanAI(await callAI('Đây là ảnh BẢNG ĐÁP ÁN của một đề kiểm tra Toán. Chép lại CHÍNH XÁC mọi bảng thành bảng Markdown (| ô | ô |), giữ nguyên tiêu đề phần (Phần I, Phần II, Phần III…) trên một dòng riêng trước mỗi bảng, giữ dòng ghi chú nếu có. Đáp số dùng LaTeX trong $...$. Không giải thích thêm.', { mime: 'image/jpeg', b64 })) + '\n\n'; } await ocrCharge(pages.length); ta.value = out.trim(); BLOCKS = null; st.textContent = 'Đã đọc ' + f.name + ' – kiểm tra lại'; run(); } catch (er) { st.textContent = ''; toast('AI chưa đọc được: ' + er.message, 'bad'); } });
+  m.querySelector('#kOk').onclick = () => { const r = run(); if (!r) return; setText(r.qs.map((q, i) => qToText(q, i + 1)).join('\n')); m.remove(); toast(`Đã gán ${r.st.total} đáp án vào đề – nhớ bấm Lưu`, 'ok'); };
 }
 
 /* ===== Nhập Word: giao diện chọn mã đề ===== */
@@ -3209,7 +3365,7 @@ VIEWS.examEdit = async (el, p) => {
     $$('#sTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
     const g = +$('#eGrade').value;
     if (t === 'matrix') { MX.grade = g; return renderMx(); }
-    if (t === 'type') pane.innerHTML = `<div class="row" style="margin-bottom:10px"><label class="btn acc">${ic('file', 16)} Nhập file Word (.docx) – giữ công thức MathType & hình<input type="file" accept=".docx" class="hide" id="wIn"></label>${ocrCan() ? `<button class="btn" data-ocr>${ic('image', 16)} OCR PDF / ảnh</button>` : ''}<span class="small muted">Tự chuyển công thức sang LaTeX, tách mã đề, ghép bảng đáp án.</span></div><div class="row"><span class="small muted">Chèn mẫu câu:</span>${TYPES.map(k => `<button class="btn sm" data-tpl="${k}">${ic('plus', 14)} ${TYPE_SHORT[k]}</button>`).join('')}<span class="sp"></span><span class="small muted">Mẹo: dán ảnh hình vẽ bằng Ctrl+V vào ô soạn.</span></div>`;
+    if (t === 'type') pane.innerHTML = `<div class="row" style="margin-bottom:10px"><label class="btn acc">${ic('file', 16)} Nhập file Word (.docx) – giữ công thức MathType & hình<input type="file" accept=".docx" class="hide" id="wIn"></label>${ocrCan() ? `<button class="btn" data-ocr>${ic('image', 16)} OCR PDF / ảnh</button>` : ''}<button class="btn" data-key title="Gán đáp án đúng cho các câu từ bảng đáp án (dán, file Word hoặc ảnh)">${ic('check', 16)} Bảng đáp án</button><span class="small muted">Tự chuyển công thức sang LaTeX, tách mã đề, ghép bảng đáp án.</span></div><div class="row"><span class="small muted">Chèn mẫu câu:</span>${TYPES.map(k => `<button class="btn sm" data-tpl="${k}">${ic('plus', 14)} ${TYPE_SHORT[k]}</button>`).join('')}<span class="sp"></span><span class="small muted">Mẹo: dán ảnh hình vẽ bằng Ctrl+V vào ô soạn.</span></div>`;
     if (t === 'bank') { const tps = [...new Set(bank.filter(q => +q.grade === g).map(q => q.topic).filter(Boolean))]; pane.innerHTML = `<div class="row"><div class="fld"><label>Chủ đề (khối ${g})</label><select id="bkTp" class="inp"><option value="">Tất cả chủ đề</option>${tps.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>${TYPES.map(k => `<div class="fld" style="min-width:100px"><label>${TYPE_SHORT[k]} <span class="muted">(${bank.filter(q => +q.grade === g && q.type === k).length})</span></label><input id="bk_${k}" type="number" min="0" class="inp" value="${{ mc: 4, tf: 2, sa: 2, es: 1 }[k]}"></div>`).join('')}</div><button class="btn pri" id="bBk">${ic('shuffle', 16)} Bốc ngẫu nhiên & thêm vào đề</button>`; }
     if (t === 'ai') pane.innerHTML = `<div class="row"><div class="fld" style="flex:2"><label>Nội dung / chủ đề (khối ${g})</label><input id="aiTp" class="inp" placeholder="VD: Phương trình bậc hai một ẩn, định lí Vi-ét"></div><div class="fld"><label>Mức độ</label><select id="aiLv" class="inp"><option>40% nhận biết, 30% thông hiểu, 20% vận dụng, 10% vận dụng cao</option><option>Chủ yếu nhận biết – thông hiểu</option><option>Chủ yếu vận dụng – vận dụng cao</option></select></div></div>
       <div class="row">${TYPES.map(k => `<div class="fld" style="min-width:100px"><label>${TYPE_SHORT[k]}</label><input id="ai_${k}" type="number" min="0" class="inp" value="${{ mc: 8, tf: 2, sa: 4, es: 2 }[k]}"></div>`).join('')}<div class="fld" style="flex:2"><label>Yêu cầu thêm</label><input id="aiEx" class="inp" placeholder="VD: có 1 bài toán thực tế"></div></div>
@@ -3288,6 +3444,7 @@ VIEWS.examEdit = async (el, p) => {
       if (!n) throw new Error('AI trả về nội dung không đúng định dạng, thầy cô thử lại nhé.');
       append(out, 'ai'); toast(`AI đã tạo ${n} câu – vui lòng kiểm tra lại trước khi giao`, 'ok');
     });
+    if (e.target.closest('[data-key]')) { keyModal(() => ta.value, t => { ta.value = t; refresh(); }); return; }
     if (e.target.closest('[data-ocr]')) { ocrModal({ kind: 'exam', sources: imgIdsIn(ex.sheet || ''), extra: imgIdsIn(ta.value), name: $('#eTitle').value, onUse: t => { append(t, 'teacher'); toast(`Đã thêm ${parseQuestions(t).length} câu vào đề – bấm “Lưu” để lưu đề`, 'ok'); }, onReplace: ta.value.trim() ? t => { const old = parseQuestions(ta.value); ta.value = ''; append(t, 'teacher'); const nq = parseQuestions(ta.value); const k = carryKeys(old, nq); if (k) { ta.value = nq.map((q, i) => qToText(q, i + 1)).join('\n'); refresh(); } toast(`Đã thay đề bằng ${nq.length} câu OCR${k ? ` (giữ ${k} đáp án cũ)` : ''} – bấm “Lưu” để lưu đề`, 'ok'); } : null, replaceLabel: 'Thay thế đề' }); return; }
     const bF = e.target.closest('[data-fact]');
     if (bF) {
@@ -3898,7 +4055,7 @@ async function mxUploadExam(g, cat, prov, done) {
   const classes = await myClasses(); let NAME = '';
   const m = modal(`<h3>${ic('upload', 20)} Đưa đề Word / PDF · ${esc(MXCAT_NAME[cat])} – Toán ${g}${prov ? ' – ' + esc(prov) : ''}</h3>
     <div class="row"><div class="fld" style="flex:2;min-width:240px"><label>Tên đề</label><input id="uTi" class="inp" placeholder="VD: Đề ${esc(MXCAT_NAME[cat].toLowerCase())} Toán ${g} – năm học 2025–2026"></div><div class="fld" style="max-width:150px"><label>Thời gian (phút)</label><input id="uTm" class="inp" type="number" min="0" value="${MXCAT_TIME[cat]}"></div>
-    <div class="fld"><label>File đề (Word .docx hoặc PDF)</label><input type="file" id="uF" class="inp" accept=".docx,.pdf,.txt"></div>${ocrCan() ? `<button class="btn acc" id="uOcr" style="align-self:flex-end">${ic('image', 15)} OCR PDF / ảnh</button>` : ''}<button class="btn" id="uTex" style="align-self:flex-end" title="Tải nội dung ô soạn thảo thành file LaTeX (.tex / .zip kèm hình) – không tốn lượt AI">${ic('download', 15)} Tải LaTeX</button></div>
+    <div class="fld"><label>File đề (Word .docx hoặc PDF)</label><input type="file" id="uF" class="inp" accept=".docx,.pdf,.txt"></div>${ocrCan() ? `<button class="btn acc" id="uOcr" style="align-self:flex-end">${ic('image', 15)} OCR PDF / ảnh</button>` : ''}<button class="btn" id="uKey" style="align-self:flex-end" title="Gán đáp án đúng từ bảng đáp án (dán, file Word hoặc ảnh)">${ic('check', 15)} Bảng đáp án</button><button class="btn" id="uTex" style="align-self:flex-end" title="Tải nội dung ô soạn thảo thành file LaTeX (.tex / .zip kèm hình) – không tốn lượt AI">${ic('download', 15)} Tải LaTeX</button></div>
     <div class="editor" style="margin-top:0"><div><div class="tb"></div><textarea id="uTx" class="inp mono" style="min-height:300px" placeholder="Chọn file Word/PDF ở trên hoặc dán đề theo định dạng: Câu 1. [TN] …"></textarea><div class="row" style="margin-top:8px"><button class="btn sm" id="uAuto">${ic('wand', 15)} Tự nhận công thức</button><button class="btn sm" id="uAI">${ic('sparkles', 15)} AI chuẩn hoá & bổ sung lời giải</button><span class="sp"></span><span class="small muted" id="uCnt"></span></div></div><div class="pv" id="uPv"></div></div>
     <div class="fld" style="margin-top:10px"><label>Giao cho lớp (có thể để trống – lưu vào thư viện, giao sau)</label><div class="chips" id="uC">${classes.map(c => `<label class="chipb"><input type="checkbox" value="${c.id}"> ${esc(c.name)}</label>`).join('') || '<span class="small muted">Chưa có lớp</span>'}${ME.role === 'admin' ? `<label class="chipb"><input type="checkbox" id="uPub"> Mọi học sinh khối ${g}</label>` : ''}</div></div>
     <div class="row small"><label>Số lần làm <select id="uA" class="inp" style="display:inline-block;width:auto;padding:4px 8px"><option value="0">Không giới hạn</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label><label><input type="checkbox" id="uSx" checked> Hiện đáp án & lời giải sau khi nộp</label><label><input type="checkbox" id="uSo" checked> Xáo phương án</label><label><input type="checkbox" id="uBk" checked> Đưa câu hỏi vào ngân hàng chung</label></div>
@@ -3907,6 +4064,7 @@ async function mxUploadExam(g, cat, prov, done) {
   const ta = m.querySelector('#uTx'); const up = () => { const qs = parseQuestions(ta.value); m.querySelector('#uCnt').textContent = `Nhận dạng được ${qs.length} câu`; m.querySelector('#uPv').innerHTML = previewHTML(qs); };
   attachEditor(ta, up); up();
   m.querySelector('#uAuto').onclick = () => { ta.value = autoLatex(ta.value); up(); };
+  m.querySelector('#uKey').onclick = () => keyModal(() => ta.value, t => { ta.value = t; up(); });
   m.querySelector('#uTex').onclick = e => busy(e.currentTarget, async () => { if (!ta.value.trim()) throw new Error('Ô soạn thảo đang trống'); await texDownload(ta.value, m.querySelector('#uTi').value || 'Tai_lieu'); });
   const uDo = mode => (t, nm) => { ocrToEditor(ta, t, mode, m.querySelector('#uSave'), 'Lưu đề'); if (!m.querySelector('#uTi').value) m.querySelector('#uTi').value = nm; up(); };
   m.querySelector('#uOcr')?.addEventListener('click', () => ocrModal({ kind: 'exam', files: [LASTF], extra: imgIdsIn(ta.value), name: m.querySelector('#uTi').value, onUse: uDo('add'), onReplace: ta.value.trim() ? uDo('replace') : null }));
@@ -4679,13 +4837,14 @@ async function pdfToQuestions(f) {
 }
 function importModal(g0) { IMP_NAME = '';
   const m = modal(`<h3>${ic('upload', 20)} Nhập câu hỏi vào ngân hàng</h3>
-    <div class="row"><div class="fld" style="max-width:140px"><label>Khối</label><select id="iG" class="inp">${[6, 7, 8, 9].map(k => `<option ${k === g0 ? 'selected' : ''}>${k}</option>`).join('')}</select></div><div class="fld"><label>Chủ đề mặc định (nếu câu không ghi)</label><input id="iTp" class="inp" placeholder="VD: Căn bậc hai"></div><div class="fld"><label>Tải file Word (.docx) hoặc PDF</label><input type="file" id="iF" class="inp" accept=".docx,.pdf,.txt,.tex,.md"></div>${ocrCan() ? `<button class="btn acc" id="iOcr" style="align-self:flex-end">${ic('image', 15)} OCR PDF / ảnh</button>` : ''}<button class="btn" id="iTex" style="align-self:flex-end" title="Tải nội dung ô soạn thảo thành file LaTeX (.tex / .zip kèm hình) – không tốn lượt AI">${ic('download', 15)} Tải LaTeX</button></div>
+    <div class="row"><div class="fld" style="max-width:140px"><label>Khối</label><select id="iG" class="inp">${[6, 7, 8, 9].map(k => `<option ${k === g0 ? 'selected' : ''}>${k}</option>`).join('')}</select></div><div class="fld"><label>Chủ đề mặc định (nếu câu không ghi)</label><input id="iTp" class="inp" placeholder="VD: Căn bậc hai"></div><div class="fld"><label>Tải file Word (.docx) hoặc PDF</label><input type="file" id="iF" class="inp" accept=".docx,.pdf,.txt,.tex,.md"></div>${ocrCan() ? `<button class="btn acc" id="iOcr" style="align-self:flex-end">${ic('image', 15)} OCR PDF / ảnh</button>` : ''}<button class="btn" id="iKey" style="align-self:flex-end" title="Gán đáp án đúng từ bảng đáp án (dán, file Word hoặc ảnh)">${ic('check', 15)} Bảng đáp án</button><button class="btn" id="iTex" style="align-self:flex-end" title="Tải nội dung ô soạn thảo thành file LaTeX (.tex / .zip kèm hình) – không tốn lượt AI">${ic('download', 15)} Tải LaTeX</button></div>
     <div class="editor" style="margin-top:0"><div><div class="tb"></div><textarea id="iTx" class="inp mono" style="min-height:360px" placeholder="Dán câu hỏi theo định dạng: Câu 1. [TN] …"></textarea><div class="row" style="margin-top:8px"><button class="btn sm" id="iAuto">${ic('wand', 15)} Chuẩn hoá công thức</button><button class="btn sm" id="iAI">${ic('sparkles', 15)} AI chuẩn hoá</button><button class="btn sm acc" id="iVer">${ic('sparkles', 15)} AI kiểm chứng đáp án</button><button class="btn sm" id="iHelp">${ic('help', 15)} Định dạng</button></div></div><div><div class="pvhead" id="iCnt"></div><div class="pv" id="iPv" style="max-height:440px"></div></div></div>
     <div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="iGo">Nhập vào ngân hàng</button></div>`, { wide: true, sticky: true });
   const ta = m.querySelector('#iTx'); const up = () => { const qs = parseQuestions(ta.value); m.querySelector('#iCnt').textContent = `Nhận dạng được ${qs.length} câu`; m.querySelector('#iPv').innerHTML = previewHTML(qs); };
   attachEditor(ta, up); up();
   m.querySelector('#iHelp').onclick = helpFormat;
   m.querySelector('#iAuto').onclick = () => { ta.value = autoLatex(ta.value); up(); };
+  m.querySelector('#iKey').onclick = () => keyModal(() => ta.value, t => { ta.value = t; up(); });
   m.querySelector('#iTex').onclick = e => busy(e.currentTarget, async () => { if (!ta.value.trim()) throw new Error('Ô soạn thảo đang trống'); await texDownload(ta.value, IMP_NAME || 'Tai_lieu'); });
   m.querySelector('#iOcr')?.addEventListener('click', () => ocrModal({ kind: 'bank', files: [LASTF], extra: imgIdsIn(ta.value), name: IMP_NAME, onUse: (t, nm) => { ocrToEditor(ta, t, 'add', m.querySelector('#iGo'), 'Nhập vào ngân hàng'); IMP_NAME = IMP_NAME || nm; up(); }, onReplace: ta.value.trim() ? (t, nm) => { ocrToEditor(ta, t, 'replace', m.querySelector('#iGo'), 'Nhập vào ngân hàng'); up(); } : null }));
   m.querySelector('#iVer').onclick = e => busy(e.currentTarget, async () => { const r = await aiVerify(parseQuestions(ta.value)); if (r) { ta.value = r.map((q, i) => qToText(q, i + 1)).join('\n'); up(); } });
