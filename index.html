@@ -388,6 +388,11 @@ tr.duprow td{background:#fffbeb}
 .pres .showans .popt[data-ok="1"]{border-color:#16a34a;background:rgba(22,163,74,.16)}
 .pres .pst .pstm{display:flex;gap:.4em;align-items:baseline;padding:.12em 0}.pres .pstm span{flex:1}.pres .ptf{display:none;font-style:normal;font-weight:800;font-size:.8em;padding:0 .4em;border-radius:.3em}
 .pres .showans .pstm[data-ok="1"] .ptf{display:inline;background:#16a34a;color:#fff}.pres .showans .pstm[data-ok="0"] .ptf{display:inline;background:#dc2626;color:#fff}
+.pres .popt{cursor:pointer;transition:background .15s}.pres .popt:hover{background:rgba(37,99,235,.08)}.pres .popt.sel{border-color:var(--pac);background:rgba(37,99,235,.12)}.pres .popt.ok{border-color:#16a34a;background:rgba(22,163,74,.18)}.pres .popt.bad{border-color:#dc2626;background:rgba(220,38,38,.14)}
+.pres .ptfbs{display:inline-flex;gap:.25em;margin-left:.5em}.pres .ptfb{font:800 .75em/1 inherit;font-family:inherit;min-width:1.9em;padding:.25em .4em;border-radius:.35em;border:2px solid currentColor;background:transparent;color:inherit;opacity:.55;cursor:pointer}.pres .ptfb.sel{opacity:1;background:var(--pac);color:var(--pbg);border-color:var(--pac)}.pres .ptfb.ok{opacity:1;box-shadow:0 0 0 3px #16a34a}.pres .ptfb.bad{opacity:1;background:#dc2626;color:#fff;border-color:#dc2626}
+.pres .psa{display:flex;align-items:center;gap:.5em;margin-top:.6em;font-weight:700}.pres .psain{font:inherit;font-size:1em;width:8em;max-width:60vw;padding:.15em .4em;border-radius:.3em;border:2px solid var(--pac);background:transparent;color:inherit;text-align:center}.pres .psain.ok{border-color:#16a34a;background:rgba(22,163,74,.15)}.pres .psain.bad{border-color:#dc2626;background:rgba(220,38,38,.12)}
+.pres .pv-ok{color:#16a34a;font-weight:800}.pres .pv-bad{color:#dc2626;font-weight:800}.pres.pdark .pv-ok{color:#86efac}.pres.pdark .pv-bad{color:#fca5a5}
+.pres .pnav{position:absolute;top:50%;transform:translateY(-50%);z-index:2;width:46px;height:90px;border:0;border-radius:12px;background:rgba(100,116,139,.14);color:var(--pfg);font:300 54px/1 system-ui;cursor:pointer;opacity:.25;transition:opacity .2s,background .2s}.pres .pnav:hover{opacity:1;background:rgba(37,99,235,.25)}.pres .pnav.pl{left:6px}.pres .pnav.pr{right:6px}.pres.drawing .pnav{display:none}
 .pres .pansbox{display:none;margin-top:.6em;border-top:2px dashed var(--pac);padding-top:.4em}.pres .showans .pansbox{display:block}
 .pres .pans{font-size:.95em}.pres .pans b{color:#16a34a}.pres.pdark .pans b{color:#86efac}.pres .pexp-h{font-weight:800;color:var(--pac);font-size:.8em;text-transform:uppercase;letter-spacing:.05em;margin:.3em 0 .1em}
 .pres .pdoc *{color:inherit}.pres .pdoc .rqn,.pres .pdoc .rq b{color:var(--pac)}.pres.pdark .pdoc .ra{background:rgba(255,255,255,.08);border-left-color:#86efac}.pres.pdark .pdoc .ra.note{background:rgba(253,230,138,.1)}.pres .pdoc{font-size:1em}
@@ -1276,6 +1281,8 @@ function aiCool(c, ms, why) { const S = AIK.st(); S.cool[c.k.id + '|' + c.model]
 function aiKeyDown(c, ms, why) { const S = AIK.st(); S.cool[c.k.id + '|*'] = Date.now() + ms; S.fail[c.k.id + '|*'] = why; AIK.saveSt(S); }
 function aiBad(c, why) { const S = AIK.st(); S.bad[c.k.id] = why; AIK.saveSt(S); }
 const aiSlotFree = k => (aiRunning[k.id] || 0) < Math.max(1, AIK.opt().perKey);
+// chờ có thể huỷ (nút Dừng)
+const aiSleep = (ms, sig) => new Promise((res, rej) => { if (sig?.aborted) return rej(new AIErr('abort', 'Đã dừng')); const t = setTimeout(() => { sig?.removeEventListener('abort', f); res(); }, ms); const f = () => { clearTimeout(t); rej(new AIErr('abort', 'Đã dừng')); }; sig?.addEventListener('abort', f, { once: true }); });
 async function aiAcquire(opt) {
   // chọn ứng viên: theo thứ tự thang model, trong cùng model chọn khoá đang rảnh nhất → tự chia việc khi chạy song song
   for (;;) {
@@ -1283,8 +1290,9 @@ async function aiAcquire(opt) {
     if (!cs.length) return null;
     const firstModel = cs[0].model; const same = cs.filter(c => c.model === firstModel && aiSlotFree(c.k)).sort((a, b) => (aiRunning[a.k.id] || 0) - (aiRunning[b.k.id] || 0) || (aiLastStart[a.k.id] || 0) - (aiLastStart[b.k.id] || 0));
     const pick = same[0] || cs.find(c => aiSlotFree(c.k));
-    if (pick) { const gap = 1100 - (Date.now() - (aiLastStart[pick.k.id] || 0)); if (gap > 0) await new Promise(r => setTimeout(r, gap)); aiRunning[pick.k.id] = (aiRunning[pick.k.id] || 0) + 1; aiLastStart[pick.k.id] = Date.now(); return pick; }
-    await new Promise(r => aiWaiters.push(r)); // mọi khoá đang bận → chờ một lượt xong
+    if (pick) { const gap = 1100 - (Date.now() - (aiLastStart[pick.k.id] || 0)); if (gap > 0) await aiSleep(gap, opt.signal); aiRunning[pick.k.id] = (aiRunning[pick.k.id] || 0) + 1; aiLastStart[pick.k.id] = Date.now(); return pick; }
+    if (opt.signal?.aborted) throw new AIErr('abort', 'Đã dừng');
+    await Promise.race([new Promise(r => aiWaiters.push(r)), aiSleep(5000, opt.signal)]); // mọi khoá đang bận → chờ một lượt xong (tối đa 5 giây rồi xét lại)
   }
 }
 function aiRelease(c) { aiRunning[c.k.id] = Math.max(0, (aiRunning[c.k.id] || 1) - 1); const w = aiWaiters.splice(0); w.forEach(f => f()); }
@@ -1308,8 +1316,9 @@ function aiClassify(prov, status, j, txt) {
   if (status >= 500 || status === 529) return new AIErr('busy', msg, 25e3);
   return new AIErr('req', msg);
 }
-async function aiOnce(c, prompt, file, ms) {
-  const ac = new AbortController(); const to = setTimeout(() => ac.abort(), ms); const { k, model } = c; let r, j, txt = '';
+async function aiOnce(c, prompt, file, ms, o = {}) {
+  const ac = new AbortController(); const to = setTimeout(() => ac.abort(), ms); let userStop = false;
+  const onStop = () => { userStop = true; ac.abort(); }; if (o.signal) { if (o.signal.aborted) onStop(); else o.signal.addEventListener('abort', onStop, { once: true }); } const { k, model } = c; let r, j, txt = '';
   try {
     if (k.provider === 'gemini') {
       const parts = [{ text: prompt }]; if (file) parts.push({ inline_data: { mime_type: file.mime, data: file.b64 } });
@@ -1317,6 +1326,7 @@ async function aiOnce(c, prompt, file, ms) {
       txt = await r.text(); try { j = JSON.parse(txt); } catch (e) { j = null; }
       if (!r.ok) throw aiClassify('gemini', r.status, j, txt);
       const cand = j?.candidates?.[0]; const out = (cand?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
+      if (!out.trim() && o.allowEmpty && (cand?.finishReason === 'STOP' || !cand?.finishReason) && cand) return { text: '', cut: false };
       if (!out.trim()) throw new AIErr('empty', j?.promptFeedback?.blockReason ? 'Nội dung bị chặn: ' + j.promptFeedback.blockReason : 'Model trả về rỗng (' + (cand?.finishReason || 'không rõ') + ')', 60e3);
       return { text: out, cut: cand?.finishReason === 'MAX_TOKENS' };
     }
@@ -1335,9 +1345,9 @@ async function aiOnce(c, prompt, file, ms) {
     return { text: (j?.content || []).map(p => p.text || '').join(''), cut: j?.stop_reason === 'max_tokens' };
   } catch (e) {
     if (e instanceof AIErr) throw e;
-    if (e.name === 'AbortError') throw new AIErr('busy', 'Quá thời gian chờ (' + Math.round(ms / 1000) + ' giây)', 30e3);
+    if (e.name === 'AbortError') throw userStop ? new AIErr('abort', 'Đã dừng') : new AIErr('busy', 'Quá thời gian chờ (' + Math.round(ms / 1000) + ' giây)', 30e3);
     throw new AIErr('net', 'Lỗi mạng: ' + e.message, 15e3);
-  } finally { clearTimeout(to); }
+  } finally { clearTimeout(to); o.signal?.removeEventListener('abort', onStop); }
 }
 let aiNoticeAt = 0;
 const aiNotice = s => { if (Date.now() - aiNoticeAt > 4000) { aiNoticeAt = Date.now(); toast(s); } };
@@ -1345,23 +1355,25 @@ const kLabel = k => (k.label || 'Khoá') + (k.sharedFrom ? ' (dùng chung)' : ''
 // Gọi AI: tự chọn khoá + model, gặp lỗi hạn mức / quá tải thì chuyển khoá, rồi chuyển model cao hơn; nhiều lời gọi song song được chia đều cho các khoá
 async function callAI(prompt, file, opt = {}) {
   if (!allKeys().length) throw new Error('Chưa có API key – vào mục "Cài đặt AI" để thêm khoá.');
-  opt = { hard: !!file, ...opt, skip: new Set() }; const ms = file ? 240e3 : 150e3; const errs = []; let waited = 0;
-  for (let round = 0; round < 60; round++) {
+  opt = { hard: !!file, ...opt, skip: new Set() }; const ms = opt.attemptMs || (file ? 240e3 : 150e3); const errs = []; let waited = 0; const maxR = opt.maxTries || 60;
+  for (let round = 0; round < maxR; round++) {
+    if (opt.signal?.aborted) throw new Error('Đã dừng');
     const c = await aiAcquire(opt);
     if (!c) {
       // không còn ứng viên: nếu có khoá sắp hồi (≤ 70 giây) thì chờ, ngược lại báo lỗi rõ ràng
       const S = AIK.st(); const now = Date.now(); const soon = Object.entries(S.cool).filter(([id, t]) => t > now && allKeys().some(k => id.startsWith(k.id + '|'))).map(([, t]) => t - now).sort((a, b) => a - b)[0];
-      if (soon != null && soon <= 70e3 && waited < 150e3) { aiNotice(`Các khoá đang chạm hạn mức – tự chờ ${Math.ceil(soon / 1000)} giây rồi thử lại…`); await new Promise(r => setTimeout(r, soon + 500)); waited += soon; opt.skip.clear(); continue; }
+      if (soon != null && soon <= 70e3 && waited < 150e3) { aiNotice(`Các khoá đang chạm hạn mức – tự chờ ${Math.ceil(soon / 1000)} giây rồi thử lại…`); await aiSleep(soon + 500, opt.signal).catch(() => { throw new Error('Đã dừng'); }); waited += soon; opt.skip.clear(); continue; }
       throw new Error(aiExplain(errs));
     }
     const t0 = Date.now();
     try {
-      const r = await aiOnce(c, prompt, file, ms);
+      const r = await aiOnce(c, prompt, file, ms, { signal: opt.signal, allowEmpty: opt.allowEmpty });
       const S = AIK.st(); const key = c.k.id + '|' + c.model; S.n[key] = (S.n[key] || 0) + 1; delete S.fail[key]; AIK.saveSt(S);
       aiLog({ k: kLabel(c.k), m: c.model, ms: Date.now() - t0, ok: 1, len: prompt.length });
       if (r.cut) toast('AI trả lời bị cắt ngắn do quá dài – nên chia nhỏ nội dung', 'bad');
       return r.text;
     } catch (e) {
+      if (e.kind === 'abort') throw new Error('Đã dừng');
       errs.push({ c, e }); aiLog({ k: kLabel(c.k), m: c.model, ms: Date.now() - t0, ok: 0, err: e.kind + ': ' + String(e.message).slice(0, 140) });
       if (e.kind === 'key') { aiBad(c, e.message); aiNotice(`${kLabel(c.k)}: ${e.message} – chuyển khoá khác…`); }
       else if (e.kind === 'day') { aiCool(c, e.ms, 'Hết hạn mức trong ngày'); aiNotice(`${kLabel(c.k)} · ${c.model} hết hạn mức hôm nay – chuyển tiếp…`); }
@@ -6856,17 +6868,17 @@ const OCRK = (() => {
     const res = out.map(r => { if (r !== undefined) return r; const j = det.findIndex((d, k) => !used.has(k)); if (j < 0) return null; used.add(j); return det[j]; });
     res.extra = det.filter((d, k) => !used.has(k)); return res;
   }
-  async function detect(b64, mime) {
-    try { const txt = cleanAI(await callAI(OCR_DETECT, { mime, b64 })); const arr = JSON.parse(txt.slice(txt.indexOf('['), txt.lastIndexOf(']') + 1) || '[]'); return (Array.isArray(arr) ? arr : []).map(o => normalizeBox((o.box_2d || o.box || []).map(Number), 1, 1, true)).filter(Boolean).sort((a, b) => a[0] - b[0] || a[1] - b[1]); }
+  async function detect(b64, mime, sig) {
+    try { const txt = cleanAI(await callAI(OCR_DETECT, { mime, b64 }, { signal: sig, maxTries: 3, attemptMs: 60e3, allowEmpty: true })); const arr = JSON.parse(txt.slice(txt.indexOf('['), txt.lastIndexOf(']') + 1) || '[]'); return (Array.isArray(arr) ? arr : []).map(o => normalizeBox((o.box_2d || o.box || []).map(Number), 1, 1, true)).filter(Boolean).sort((a, b) => a[0] - b[0] || a[1] - b[1]); }
     catch (e) { return null; }
   }
   // Chuẩn hoá các thẻ [IMAGE] của một trang; có dò lại khung hình bằng lượt AI thứ hai
-  async function figures(text, b64, mime, canvas, useDetect) {
+  async function figures(text, b64, mime, canvas, useDetect, sig) {
     const tags = [...text.matchAll(FIG_TAG_RE)];
     if (!tags.length) return text.replace(/\[\s*IMAGE[^\]]*\]/gi, '');
     const w = canvas.width, h = canvas.height;
     const boxes = tags.map(t => normalizeBox([t[1], t[2], t[3], t[4]].map(x => parseFloat(x.replace(',', '.'))), w, h));
-    const det = useDetect ? await detect(b64, mime) : null;
+    const det = useDetect && !sig?.aborted ? await detect(b64, mime, sig) : null;
     const fb = det && det.length ? matchBoxes(boxes, det) : boxes; const extra = (det && det.length && fb.extra) || [];
     const tg = b => `[IMAGE: ${b.join(', ')}]`, after = {}, pre = [];
     extra.forEach(e => { let bj = -1, by = -1; fb.forEach((b, j) => { if (b && b[0] <= e[0] + 30 && b[0] > by) { by = b[0]; bj = j; } }); if (bj < 0) pre.push(e); else (after[bj] = after[bj] || []).push(e); });
@@ -7029,9 +7041,19 @@ async function ocrPage(pg, opt) {
   const ck = 'oc' + (pg.img ? '_' + pg.img : await sha16(b64)) + (opt.detect ? 'd' : '') + (opt.noHF ? 'h' : '');
   if (!opt.fresh) { try { const c = await Store.get('ocrcache', ck); if (c && c.text) return { text: c.text, cached: true }; } catch (e) { } }
   const prompt = OCR_PROMPT + '\n' + [...OCR_EXTRA, ...(opt.noHF ? ['BỎ QUA hoàn toàn tiêu đề đầu trang (header), chân trang (footer) và số trang; không chép chúng vào kết quả.'] : [])].map((e, i) => `${9 + i}. ${e}`).join('\n');
-  let t = cleanAI(await callAI(prompt, { mime, b64 }));
-  t = t.replace(/^\s*(dưới đây|đây là)[^\n]*\n/i, '').replace(/([.…_])\1{20,}/g, (m, c) => c.repeat(20));
-  t = await OCRK.figures(t, b64, mime, pg.canvas, opt.detect);
+  // Mỗi trang tối đa ~3 phút; nút Dừng huỷ ngay các yêu cầu đang chạy
+  const pc = new AbortController(); let timedOut = false; const stopF = () => pc.abort();
+  if (opt.signal) { if (opt.signal.aborted) throw new Error('Đã dừng'); opt.signal.addEventListener('abort', stopF, { once: true }); }
+  const tm = setTimeout(() => { timedOut = true; pc.abort(); }, opt.pageMs || 180e3);
+  let t;
+  try {
+    opt.onTry && opt.onTry();
+    t = cleanAI(await callAI(prompt, { mime, b64 }, { signal: pc.signal, attemptMs: 100e3, maxTries: 8, allowEmpty: true }));
+    if (!t.trim()) { clearTimeout(tm); Store.put('ocrcache', { id: ck, text: '', at: Date.now(), by: ME.id }).catch(() => { }); return { text: '' }; }
+    t = t.replace(/^\s*(dưới đây|đây là)[^\n]*\n/i, '').replace(/([.…_])\1{20,}/g, (m, c) => c.repeat(20));
+    t = await OCRK.figures(t, b64, mime, pg.canvas, opt.detect, pc.signal);
+  } catch (e) { if (timedOut) throw new Error('quá 3 phút chưa đọc xong'); throw e; }
+  finally { clearTimeout(tm); opt.signal?.removeEventListener('abort', stopF); }
   // cắt hình, lưu vào kho ảnh của web
   const parts = []; let last = 0;
   for (const m of t.matchAll(/\[IMAGE:\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]/g)) {
@@ -7096,7 +7118,9 @@ async function ocrModal(opt = {}) {
   const setFiles = fs => { FILES = fs; m.querySelector('#qFn').textContent = fs.length ? fs.map(f => f.name).join(', ') : 'Chưa chọn file'; };
   m.querySelector('#qF').onchange = e => setFiles([...e.target.files]);
   m.addEventListener('paste', e => { const fs = [...(e.clipboardData?.files || [])].filter(f => /^image\//.test(f.type)); if (fs.length && e.target !== ta) { e.preventDefault(); setFiles(fs.map((f, i) => new File([f], `anh-dan-${i + 1}.png`, { type: f.type }))); } });
-  m.querySelector('#qStop').onclick = () => { stop = true; st.textContent = 'Đang dừng…'; };
+  let CTRL = null;
+  m.querySelector('#qStop').onclick = () => { stop = true; CTRL?.abort(); st.textContent = 'Đang dừng…'; };
+  m.querySelector('[data-close]')?.addEventListener('click', () => { stop = true; CTRL?.abort(); });
   m.querySelector('#qGo').onclick = e => busy(e.currentTarget, async () => {
     const pick = [...m.querySelectorAll('.qS:checked')].map(x => x.value);
     if (!FILES.length && !pick.length) throw new Error('Hãy chọn trang / ảnh trên web hoặc chọn file PDF / ảnh');
@@ -7106,14 +7130,19 @@ async function ocrModal(opt = {}) {
     if (!pages.length) throw new Error('Không có trang nào để OCR');
     if (G2.left >= 0 && pages.length > G2.left) { if (!await ask(`Gói của bạn lần này chỉ còn được OCR <b>${G2.left}</b> trang (tài liệu có ${pages.length} trang). OCR ${G2.left} trang đầu?`, 'OCR')) return; pages = pages.slice(0, G2.left); }
     stop = false; m.querySelector('#qStop').classList.remove('hide'); const t0 = Date.now();
-    const oo = { detect: m.querySelector('#qD').checked, noHF: m.querySelector('#qH').checked, fresh: m.querySelector('#qFr').checked };
-    const res = await aiPool(pages.map((pg, i) => async () => { if (stop) return null; return ocrPage(pg, oo); }), (d, n) => { bar.firstElementChild.style.width = (d / n * 100) + '%'; st.textContent = `Đã OCR ${d}/${n} trang…`; });
-    m.querySelector('#qStop').classList.add('hide');
+    CTRL = new AbortController(); const active = new Set(); const fails = [];
+    const oo = { detect: m.querySelector('#qD').checked, noHF: m.querySelector('#qH').checked, fresh: m.querySelector('#qFr').checked, signal: CTRL.signal };
+    let dn = 0; const show = () => { if (!stop) st.textContent = `Đã xong ${dn}/${pages.length} trang${active.size ? ` · đang đọc: ${[...active].map(i => i + 1).join(', ')}` : ''} · ${Math.round((Date.now() - t0) / 1000)} giây`; };
+    const tk = setInterval(show, 1000);
+    const res = await aiPool(pages.map((pg, i) => async () => { if (stop) return null; active.add(i); show();
+      try { return await ocrPage(pg, oo); } catch (e) { if (!stop) fails.push(`trang ${i + 1}: ${e.message}`); return null; } finally { active.delete(i); dn++; show(); } }), (d, n) => { bar.firstElementChild.style.width = (d / n * 100) + '%'; st.textContent = `Đã OCR ${d}/${n} trang…`; });
+    clearInterval(tk); m.querySelector('#qStop').classList.add('hide');
+    if (fails.length) toast('Chưa OCR được ' + fails.slice(0, 3).join('; ') + (fails.length > 3 ? '…' : '') + ' – bấm “Bắt đầu OCR” lần nữa để đọc lại các trang đó', 'bad');
     const outs = res.map(r => r && r.text); const nc = res.filter(r => r && r.cached).length;
     const ok = outs.filter(x => x != null).length; await ocrCharge(ok - nc);
-    const txt = outs.map((o, i) => o == null ? `\n[Trang ${pages[i].name}: chưa OCR được – thử lại]\n` : o).join('\n\n');
+    const txt = outs.map((o, i) => o == null ? `\n[${pages[i].name}: ${stop ? 'đã dừng' : 'chưa OCR được'} – thử lại]\n` : o).filter(x => x !== '').join('\n\n');
     ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + txt; up();
-    st.textContent = `Xong ${ok}/${pages.length} trang trong ${Math.round((Date.now() - t0) / 1000)} giây${nc ? ` · ${nc} trang lấy lại kết quả cũ (không tốn lượt AI)` : ''}`; toast(`OCR xong ${ok}/${pages.length} trang – kiểm tra lại trước khi dùng`, ok ? 'ok' : 'bad');
+    st.textContent = `${stop ? 'Đã dừng – ' : ''}Xong ${ok}/${pages.length} trang trong ${Math.round((Date.now() - t0) / 1000)} giây${nc ? ` · ${nc} trang lấy lại kết quả cũ (không tốn lượt AI)` : ''}`; toast(`OCR xong ${ok}/${pages.length} trang – kiểm tra lại trước khi dùng`, ok ? 'ok' : 'bad');
   });
   const nm = () => (FILES[0]?.name || opt.name || 'Tai_lieu').replace(/\.[^.]+$/, '');
   m.querySelector('#qTex').onclick = e => busy(e.currentTarget, async () => { if (!ta.value.trim()) throw new Error('Chưa có nội dung'); await texDownload(ta.value, nm()); });
@@ -7133,26 +7162,36 @@ async function ocrModal(opt = {}) {
    ===================================================================== */
 const PRES_THEME = { light: ['Nền trắng', '#ffffff', '#0f172a', '#1d4ed8'], cream: ['Nền kem', '#fbf7ec', '#1f2937', '#9a3412'], board: ['Bảng xanh', '#1f3b2d', '#f1f5f0', '#fde68a'], dark: ['Bảng đen', '#0b1220', '#e5e7eb', '#7dd3fc'] };
 const PRES_DEF = { fs: 34, ms: 110, theme: 'light', fit: true };
+const PRES_TN = { mc: 'PHẦN I. Trắc nghiệm nhiều phương án lựa chọn', tf: 'PHẦN II. Trắc nghiệm đúng sai', sa: 'PHẦN III. Trả lời ngắn', es: 'Tự luận' };
+// Trang câu hỏi tương tác: chọn phương án / chọn Đ-S từng ý / gõ đáp số → bấm “Đáp án” (A) để chấm & hiện lời giải
+function presQHTML(s, show) {
+  const q = s.q, st = s.st || (s.st = { sel: null, tf: {}, sa: '' });
+  const head = `<div class="ph"><span class="pq">${esc(s.lab || 'Câu')} ${s.n}</span>${s.part ? `<span class="pt">${esc(s.part)}</span>` : ''}</div>`;
+  let h = head + `<div class="pbody">${renderMath(q.content || '')}</div>`; let verdict = '';
+  if (q.type === 'mc') {
+    const mx = Math.max(...(q.options || []).map(o => richLen(o))); const cols = mx <= 22 ? 4 : mx <= 48 ? 2 : 1;
+    h += `<div class="popts c${cols}">${(q.options || []).map((o, i) => { const cl = [st.sel === i ? 'sel' : '', show && i === q.answer ? 'ok' : '', show && st.sel === i && i !== q.answer ? 'bad' : ''].join(' '); return `<div class="popt ${cl}" data-pi="${i}"><b>${'ABCDEF'[i]}.</b> <span>${renderMath(o)}</span></div>`; }).join('')}</div>`;
+    if (show && q.answer != null) verdict = st.sel == null ? `Đáp án đúng: <b>${'ABCDEF'[q.answer]}</b>` : st.sel === q.answer ? `<span class="pv-ok">✔ Chính xác!</span> Đáp án <b>${'ABCDEF'[q.answer]}</b>` : `<span class="pv-bad">✘ Chưa đúng</span> – chọn ${'ABCDEF'[st.sel]}, đáp án đúng là <b>${'ABCDEF'[q.answer]}</b>`;
+  } else if (q.type === 'tf') {
+    let nr = 0, nk = 0;
+    h += `<div class="pst">${(q.statements || []).map((x, i) => { const v = st.tf[i]; const ok = x.ans; if (show && ok != null) { nk++; if (v === ok) nr++; }
+      const b = val => `<button class="ptfb ${v === val ? 'sel' : ''} ${show && ok === val ? 'ok' : ''} ${show && v === val && ok !== val ? 'bad' : ''}" data-ts="${i}" data-tv="${val ? 1 : 0}">${val ? 'Đ' : 'S'}</button>`;
+      return `<div class="pstm"><b>${'abcdef'[i]})</b> <span>${renderMath(x.text)}</span><span class="ptfbs">${b(true)}${b(false)}</span></div>`; }).join('')}</div>`;
+    if (show && nk) verdict = Object.keys(st.tf).length ? `Đúng <b>${nr}/${nk}</b> ý · Đáp án: <b>${q.statements.map((x, i) => 'abcd'[i] + ') ' + (x.ans == null ? '?' : x.ans ? 'Đ' : 'S')).join('  ')}</b>` : `Đáp án: <b>${q.statements.map((x, i) => 'abcd'[i] + ') ' + (x.ans == null ? '?' : x.ans ? 'Đúng' : 'Sai')).join(' · ')}</b>`;
+  } else if (q.type === 'sa') {
+    const ok = st.sa.trim() && q.answer ? matchShort(st.sa, q.answer) : null;
+    h += `<div class="psa"><span>Đáp số:</span><input class="psain ${show && ok === true ? 'ok' : ''} ${show && ok === false ? 'bad' : ''}" value="${esc(st.sa)}" placeholder="gõ kết quả rồi Enter" inputmode="decimal"></div>`;
+    if (show && q.answer) verdict = (ok === true ? '<span class="pv-ok">✔ Chính xác!</span> ' : ok === false ? '<span class="pv-bad">✘ Chưa đúng</span> – ' : '') + `Đáp án: <b>${renderMath(keyTex(q.answer))}</b>`;
+  } else if (show && q.answer) verdict = `Đáp án: ${renderMath(q.answer)}`;
+  const exp = q.explain ? `<div class="pexp"><div class="pexp-h">Lời giải</div>${renderMath(q.explain)}</div>` : '';
+  if (show && (verdict || exp)) h += `<div class="pansbox" style="display:block">${verdict ? `<div class="pans">${verdict}</div>` : ''}${exp}</div>`;
+  return h;
+}
 function presSlidesExam(ex) {
   const qs = ex.questions || []; const S = []; let n = 0; let lastType = null;
-  const TN = { mc: 'PHẦN I. Trắc nghiệm nhiều phương án lựa chọn', tf: 'PHẦN II. Trắc nghiệm đúng sai', sa: 'PHẦN III. Trả lời ngắn', es: 'PHẦN IV. Tự luận' };
   S.push({ cover: true, html: `<div class="pcover"><div class="pc-k">${esc(ex.kind === 'adhoc' ? 'Luyện tập' : 'Chữa đề')}</div><h1>${esc(ex.title || 'Đề kiểm tra')}</h1><div class="pc-s">Toán ${esc(ex.grade || '')} · ${qs.length} câu${ex.settings?.duration ? ' · ' + ex.settings.duration + ' phút' : ''}</div></div>` });
   const multi = new Set(qs.map(q => q.type)).size > 1;
-  for (const q of qs) {
-    if (multi && q.type !== lastType) { lastType = q.type; n = 0; }
-    n++;
-    const head = `<div class="ph"><span class="pq">Câu ${n}</span>${multi ? `<span class="pt">${esc(TN[q.type] || '')}</span>` : ''}</div>`;
-    let body = `<div class="pbody">${renderMath(q.content || '')}</div>`, ans = '';
-    if (q.type === 'mc') {
-      const mx = Math.max(...(q.options || []).map(o => richLen(o))); const cols = mx <= 22 ? 4 : mx <= 48 ? 2 : 1;
-      body += `<div class="popts c${cols}">${(q.options || []).map((o, i) => `<div class="popt" data-ok="${i === q.answer ? 1 : 0}"><b>${'ABCDEF'[i]}.</b> <span>${renderMath(o)}</span></div>`).join('')}</div>`;
-      if (q.answer != null) ans = `<div class="pans">Đáp án: <b>${'ABCDEF'[q.answer]}</b></div>`;
-    } else if (q.type === 'tf') {
-      body += `<div class="pst">${(q.statements || []).map((s, i) => `<div class="pstm" data-ok="${s.ans == null ? '' : s.ans ? 1 : 0}"><b>${'abcdef'[i]})</b> <span>${renderMath(s.text)}</span><em class="ptf">${s.ans == null ? '' : s.ans ? 'Đúng' : 'Sai'}</em></div>`).join('')}</div>`;
-    } else if (q.answer) ans = `<div class="pans">Đáp án: <b>${renderMath(keyTex(q.answer))}</b></div>`;
-    if (q.explain) ans += `<div class="pexp"><div class="pexp-h">Lời giải</div>${renderMath(q.explain)}</div>`;
-    S.push({ html: head + body, ans });
-  }
+  for (const q of qs) { if (multi && q.type !== lastType) { lastType = q.type; n = 0; } n++; S.push({ q, n, lab: q.lab || 'Câu', part: multi ? PRES_TN[q.type] : '' }); }
   return S;
 }
 function presSlidesOutline(d) {
@@ -7162,17 +7201,26 @@ function presSlidesOutline(d) {
   const isHead = t => /^(PHẦN|Phần|Dạng|DẠNG|CHỦ ĐỀ|Chủ đề|CHƯƠNG|Chương)\s/.test(t) || /^[IVX]+[.)]\s/.test(t) || /^[A-H][.)]\s+[A-ZĐ]/.test(t) && isUpperLine(t);
   for (const l of lines) {
     const t = l.trim();
-    if (RX_Q.test(t)) { if (cur.length) chunks.push(cur); cur = [...pend, l]; pend = []; continue; }
-    if (isHead(t)) { if (cur.length) chunks.push(cur); cur = []; pend.push(l); continue; }
-    if (pend.length && !cur.length) { if (t) { cur = [...pend, l]; pend = []; } else pend.push(l); continue; }
+    if (RX_Q.test(t)) { if (cur.length) chunks.push({ head: cur.head || [], body: cur }); cur = [l]; cur.head = pend; pend = []; continue; }
+    if (isHead(t)) { if (cur.length) chunks.push({ head: cur.head || [], body: cur }); cur = []; pend.push(l); continue; }
+    if (!cur.length && pend.length) { if (t) { cur = [l]; cur.head = pend; pend = []; } else pend.push(l); continue; }
     cur.push(l);
   }
-  if (cur.length || pend.length) chunks.push([...cur, ...pend]);
+  if (cur.length || pend.length) chunks.push({ head: cur.head || [], body: cur.length ? cur : pend });
+  let sec = '';
   for (const c of chunks) {
-    const txt = c.join('\n').trim(); if (!txt) continue;
-    const q = c.find(l => RX_Q.test(l.trim())); const hd = q ? q.trim().match(RX_Q) : null;
+    const headTxt = (c.head || []).map(x => x.trim()).filter(Boolean); if (headTxt.length) sec = headTxt.join(' · ');
+    const txt = c.body.join('\n').trim(); if (!txt) continue;
+    const qline = c.body.find(l => RX_Q.test(l.trim()));
+    // Câu trắc nghiệm / đúng sai / trả lời ngắn → trang tương tác như trong đề
+    if (qline) {
+      const qs = parseQuestions(txt);
+      if (qs.length === 1 && (qs[0].type === 'mc' && qs[0].options?.length >= 2 || qs[0].type === 'tf' && qs[0].statements?.length || qs[0].type === 'sa' && qs[0].answer)) {
+        const hm = qline.trim().match(RX_Q); S.push({ q: qs[0], n: hm[1], lab: /^\s*b/i.test(noAcc(qline.trim())) ? 'Bài' : 'Câu', part: sec }); continue;
+      }
+    }
     const plain = olShow(txt, false), full = olShow(txt, true);
-    S.push({ html: `<div class="pbody pdoc">${richDoc(plain)}</div>`, ans: plain.trim() !== full.trim() ? `<div class="pdoc">${richDoc(full)}</div>` : '', swap: true });
+    S.push({ html: (sec ? `<div class="ph"><span class="pt">${esc(sec)}</span></div>` : '') + `<div class="pbody pdoc">${richDoc(plain)}</div>`, ans: plain.trim() !== full.trim() ? `<div class="pdoc">${richDoc(full)}</div>` : '', swap: true });
   }
   return S;
 }
@@ -7181,11 +7229,11 @@ function presentSlides(title, slides) {
   const O = { ...PRES_DEF, ...(lsGet('pres_opts') || {}) }; let k = 0, show = false, tool = null, color = '#ef4444', black = false, timerEnd = 0, timerT = null;
   const ink = slides.map(() => []); // nét vẽ theo từng trang (toạ độ 0..1)
   const L = document.createElement('div'); L.className = 'pres'; L.tabIndex = 0;
-  L.innerHTML = `<div class="pstage"><div class="pslide" id="pS"></div><canvas class="pink" id="pC"></canvas><div class="pblack hide" id="pB"></div><div class="ptimer hide" id="pT"></div></div>
+  L.innerHTML = `<div class="pstage"><div class="pslide" id="pS"></div><button class="pnav pl" data-a="prev" title="Trang trước">‹</button><button class="pnav pr" data-a="next" title="Trang sau">›</button><canvas class="pink" id="pC"></canvas><div class="pblack hide" id="pB"></div><div class="ptimer hide" id="pT"></div></div>
     <div class="pbar"><button data-a="prev" title="Trang trước (←)">${ic('left', 18)}</button><span class="pn"><input id="pNo" type="number" min="1"> / ${slides.length}</span><button data-a="next" title="Trang sau (→)">${ic('left', 18).replace('<svg', '<svg style="transform:rotate(180deg)"')}</button>
       <span class="psep"></span><button data-a="ans" id="pA" title="Hiện / ẩn đáp án (A)">${ic('eye', 17)} <span>Đáp án</span></button>
       <span class="psep"></span><button data-a="pen" title="Bút (P)">${ic('edit', 17)}</button><span class="pcols">${['#ef4444', '#2563eb', '#16a34a', '#f59e0b', '#111827', '#ffffff'].map(c => `<i data-c="${c}" style="background:${c}"></i>`).join('')}</span><button data-a="hl" title="Bút dạ quang (H)">${ic('target', 17)}</button><button data-a="eraser" title="Tẩy (E)">${ic('x', 17)}</button><button data-a="clear" title="Xoá hết nét vẽ trang này (C)">${ic('trash', 17)}</button>
-      <span class="psep"></span><label title="Cỡ chữ (px) – phím + / −">Aa <input id="pFs" type="number" min="14" max="120" value="${O.fs}"></label><label title="Cỡ công thức Toán (%)">∑ <input id="pMs" type="number" min="60" max="250" step="5" value="${O.ms}">%</label><label title="Tự co chữ cho vừa trang"><input type="checkbox" id="pFit" ${O.fit ? 'checked' : ''}> Vừa trang</label>
+      <span class="psep"></span><label title="Cỡ chữ (px) – phím + / −">Aa <input id="pFs" type="number" min="14" max="120" value="${O.fs}"></label><label title="Cỡ công thức Toán (%)">∑ <input id="pMs" type="number" min="60" max="250" step="5" value="${O.ms}">%</label><label title="Tự co chữ cho vừa trang"><input type="checkbox" id="pFit" ${O.fit ? 'checked' : ''}> Vừa trang</label><label title="Bấm vào chỗ trống trên trang để chuyển: nửa phải → trang sau, phần trái → trang trước; lăn chuột cũng chuyển trang"><input type="checkbox" id="pClk" ${O.clk !== false ? 'checked' : ''}> Bấm để chuyển</label>
       <select id="pTh">${Object.entries(PRES_THEME).map(([k2, v]) => `<option value="${k2}" ${k2 === O.theme ? 'selected' : ''}>${v[0]}</option>`).join('')}</select>
       <span class="psep"></span><button data-a="timer" title="Đồng hồ đếm ngược (T)">${ic('clock', 17)}</button><button data-a="all" title="Xem tất cả trang (O)">${ic('grid', 17)}</button><button data-a="fs" title="Toàn màn hình (F)">${ic('up', 17)}</button><button data-a="close" title="Thoát (Esc)">${ic('x', 18)}</button></div>`;
   document.body.appendChild(L); document.body.style.overflow = 'hidden'; L.focus();
@@ -7197,16 +7245,23 @@ function presentSlides(title, slides) {
   const drawInk = () => { g.clearRect(0, 0, cv.width, cv.height); for (const s of ink[k]) { g.globalCompositeOperation = 'source-over'; g.strokeStyle = s.c; g.globalAlpha = s.hl ? 0.35 : 1; g.lineWidth = (s.hl ? 22 : 4) * devicePixelRatio; g.lineCap = g.lineJoin = 'round'; g.beginPath(); s.p.forEach((p, i) => { const x = p[0] * cv.width, y = p[1] * cv.height; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); } g.globalAlpha = 1; };
   const render = () => {
     const s = slides[k]; sl.className = 'pslide' + (s.cover ? ' iscover' : '') + (show ? ' showans' : '');
-    sl.innerHTML = (s.swap && show && s.ans ? s.html.replace(/<div class="pbody pdoc">[\s\S]*$/, '') + `<div class="pbody">${s.ans}</div>` : s.html) + (s.ans && !s.swap ? `<div class="pansbox">${s.ans}</div>` : '');
-    L.querySelector('#pNo').value = k + 1; L.querySelector('#pA').classList.toggle('on', show); L.querySelector('#pA').disabled = !s.ans && !/data-ok="[01]"/.test(s.html);
+    sl.innerHTML = s.q ? presQHTML(s, show) : (s.swap && show && s.ans ? s.html.replace(/<div class="pbody pdoc">[\s\S]*$/, '') + `<div class="pbody">${s.ans}</div>` : s.html) + (s.ans && !s.swap ? `<div class="pansbox">${s.ans}</div>` : '');
+    L.querySelector('#pNo').value = k + 1; L.querySelector('#pA').classList.toggle('on', show); L.querySelector('#pA').disabled = !s.ans && !s.q;
     sl.scrollTop = 0; fit(); setTimeout(fit, 350); drawInk();
   };
-  const go2 = i => { k = Math.max(0, Math.min(slides.length - 1, i)); show = false; render(); };
+  const go2 = i => { k = Math.max(0, Math.min(slides.length - 1, i)); show = !!slides[k].shown; render(); };
+  const reveal = v => { show = v; slides[k].shown = v; const top = sl.scrollTop; render(); if (v) { const b = sl.querySelector('.pansbox'); if (b) setTimeout(() => b.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60); } else sl.scrollTop = top; };
+  // chọn phương án / Đ-S / gõ đáp số
+  sl.addEventListener('click', e => { const s = slides[k]; if (!s.q || tool) return; const st = s.st || (s.st = { sel: null, tf: {}, sa: '' });
+    const o = e.target.closest('[data-pi]'); if (o) { const i = +o.dataset.pi; st.sel = st.sel === i ? null : i; if (show) reveal(true); else render(); return; }
+    const t = e.target.closest('[data-ts]'); if (t) { const i = +t.dataset.ts, v = t.dataset.tv === '1'; if (st.tf[i] === v) delete st.tf[i]; else st.tf[i] = v; if (show) reveal(true); else render(); return; } });
+  sl.addEventListener('input', e => { if (e.target.matches('.psain') && slides[k].q) (slides[k].st || (slides[k].st = { sel: null, tf: {}, sa: '' })).sa = e.target.value; });
+  sl.addEventListener('keydown', e => { if (e.target.matches('.psain') && e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); slides[k].st.sa = e.target.value; reveal(true); L.focus(); } }, true);
   const setTool = t => { tool = tool === t ? null : t; L.classList.toggle('drawing', !!tool); L.querySelectorAll('[data-a=pen],[data-a=hl],[data-a=eraser]').forEach(b => b.classList.toggle('on', b.dataset.a === tool)); };
-  const close = () => { clearInterval(timerT); L.remove(); document.body.style.overflow = ''; if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); window.removeEventListener('resize', onRs); };
+  const close = () => { clearInterval(timerT); document.removeEventListener('keydown', onKey, true); L.remove(); document.body.style.overflow = ''; if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); window.removeEventListener('resize', onRs); };
   const toggleFs = () => document.fullscreenElement ? document.exitFullscreen() : L.requestFullscreen?.().catch(() => toast('Trình duyệt không cho toàn màn hình', 'bad'));
   const overview = () => {
-    const ov = document.createElement('div'); ov.className = 'pov'; ov.innerHTML = `<div class="pov-h"><b>${esc(title)}</b><span class="sp"></span><button class="btn sm" data-x>Đóng</button></div><div class="pov-g">${slides.map((s, i) => `<div class="pov-c ${i === k ? 'on' : ''}" data-i="${i}"><div class="pov-n">${i + 1}</div><div class="pov-b">${s.html}</div></div>`).join('')}</div>`;
+    const ov = document.createElement('div'); ov.className = 'pov'; ov.innerHTML = `<div class="pov-h"><b>${esc(title)}</b><span class="sp"></span><button class="btn sm" data-x>Đóng</button></div><div class="pov-g">${slides.map((s, i) => `<div class="pov-c ${i === k ? 'on' : ''}" data-i="${i}"><div class="pov-n">${i + 1}</div><div class="pov-b">${s.q ? presQHTML(s, false) : s.html}</div></div>`).join('')}</div>`;
     L.appendChild(ov); ov.onclick = e => { const c = e.target.closest('[data-i]'); if (c) { go2(+c.dataset.i); ov.remove(); } else if (e.target.closest('[data-x]')) ov.remove(); };
   };
   const timer = async () => {
@@ -7217,27 +7272,48 @@ function presentSlides(title, slides) {
     tick(); timerT = setInterval(tick, 250);
   };
   const act = a => ({
-    prev: () => go2(k - 1), next: () => go2(k + 1), ans: () => { show = !show; render(); }, pen: () => setTool('pen'), hl: () => setTool('hl'), eraser: () => setTool('eraser'),
+    prev: () => go2(k - 1), next: () => go2(k + 1), ans: () => reveal(!show), pen: () => setTool('pen'), hl: () => setTool('hl'), eraser: () => setTool('eraser'),
     clear: () => { ink[k] = []; drawInk(); }, fs: toggleFs, close, all: overview, timer,
     black: () => { black = !black; L.querySelector('#pB').classList.toggle('hide', !black); }
   })[a]?.();
   L.querySelector('.pbar').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) act(b.dataset.a); const c = e.target.closest('[data-c]'); if (c) { color = c.dataset.c; if (!tool || tool === 'eraser') setTool('pen'); L.querySelectorAll('[data-c]').forEach(x => x.classList.toggle('on', x === c)); } });
-  L.querySelector('#pNo').onchange = e => go2((+e.target.value || 1) - 1);
+  L.querySelector('#pNo').onchange = e => { const v = (+e.target.value || 1) - 1; if (v !== k) go2(v); };
   L.querySelector('#pFs').onchange = e => { O.fs = Math.max(14, Math.min(120, +e.target.value || PRES_DEF.fs)); save(); fit(); };
   L.querySelector('#pMs').onchange = e => { O.ms = Math.max(60, Math.min(250, +e.target.value || 100)); save(); fit(); };
   L.querySelector('#pFit').onchange = e => { O.fit = e.target.checked; save(); render(); };
+  L.querySelector('#pClk').onchange = e => { O.clk = e.target.checked; save(); };
+  L.querySelector('.pstage').addEventListener('click', e => { const b = e.target.closest('.pnav'); if (b) { e.stopPropagation(); act(b.dataset.a); } });
+  // Bấm vào chỗ trống trên trang để chuyển trang (giống PowerPoint): phần trái 30% → lùi, còn lại → tới
+  sl.addEventListener('click', e => {
+    if (O.clk === false || tool || e.defaultPrevented) return;
+    if (e.target.closest('[data-pi],[data-ts],.psain,img,a,button,input,select,textarea,.katex-display')) return;
+    if (String(window.getSelection?.() || '').trim()) return; // đang bôi đen chữ
+    const r = sl.getBoundingClientRect(); act(e.clientX - r.left < r.width * 0.3 ? 'prev' : 'next');
+  });
+  sl.addEventListener('contextmenu', e => { if (O.clk === false || tool) return; e.preventDefault(); act('prev'); });
+  // Lăn chuột: trang không cần cuộn (hoặc đã cuộn tới đầu / cuối) thì chuyển trang
+  let wheelT = 0;
+  sl.addEventListener('wheel', e => { if (O.clk === false || L.querySelector('.pov') || Math.abs(e.deltaY) < 15) return; const now = Date.now(); if (now - wheelT < 600) return;
+    const atEnd = sl.scrollTop + sl.clientHeight >= sl.scrollHeight - 2, atTop = sl.scrollTop <= 0;
+    if (e.deltaY > 0 && atEnd) { wheelT = now; act('next'); } else if (e.deltaY < 0 && atTop) { wheelT = now; act('prev'); } }, { passive: true });
   L.querySelector('#pTh').onchange = e => { O.theme = e.target.value; save(); applyTheme(); };
-  L.addEventListener('keydown', e => {
-    if (e.target.matches('input,select')) { if (e.key === 'Escape') L.focus(); return; }
+  const onKey = e => {
+    if (!L.isConnected) return document.removeEventListener('keydown', onKey, true);
+    if (e.target.closest && !e.target.closest('.pres') && e.target !== document.body) return;
+    if (e.target.matches && e.target.matches('input,select,textarea')) { if (e.key === 'Escape') L.focus(); return; }
     const K = e.key, map = { ArrowRight: 'next', PageDown: 'next', ' ': 'next', Enter: 'next', ArrowDown: 'next', ArrowLeft: 'prev', PageUp: 'prev', ArrowUp: 'prev', Backspace: 'prev', a: 'ans', A: 'ans', f: 'fs', F: 'fs', p: 'pen', P: 'pen', h: 'hl', H: 'hl', e: 'eraser', E: 'eraser', c: 'clear', C: 'clear', b: 'black', B: 'black', '.': 'black', o: 'all', O: 'all', t: 'timer', T: 'timer' };
     if (K === 'Escape') { e.preventDefault(); if (L.querySelector('.pov')) L.querySelector('.pov').remove(); else if (tool) setTool(tool); else if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); else close(); return; }
     if (K === 'Home') return go2(0); if (K === 'End') return go2(slides.length - 1);
     if (K === '+' || K === '=') { O.fs = Math.min(120, O.fs + 2); L.querySelector('#pFs').value = O.fs; save(); return fit(); }
     if (K === '-' || K === '_') { O.fs = Math.max(14, O.fs - 2); L.querySelector('#pFs').value = O.fs; save(); return fit(); }
     if (K === 'g' || K === 'G') { e.preventDefault(); return L.querySelector('#pNo').select(); }
+    const cq = slides[k].q;
+    if (cq && cq.type === 'mc' && /^[1-6]$/.test(K) && +K <= (cq.options || []).length) { e.preventDefault(); sl.querySelector(`[data-pi="${+K - 1}"]`)?.click(); return; }
+    if (cq && cq.type === 'sa' && (K === 'i' || K === 'I' || K === 'Tab')) { e.preventDefault(); return sl.querySelector('.psain')?.focus(); }
     if (/^\d$/.test(K) && !e.ctrlKey) { e.preventDefault(); const inp = L.querySelector('#pNo'); inp.focus(); inp.value = K; return; }
     if (map[K]) { e.preventDefault(); act(map[K]); }
-  });
+  };
+  document.addEventListener('keydown', onKey, true);
   // vẽ lên trang
   let cur = null;
   cv.addEventListener('pointerdown', e => { if (!tool) return; cv.setPointerCapture(e.pointerId); const r = cv.getBoundingClientRect(); const p = [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
