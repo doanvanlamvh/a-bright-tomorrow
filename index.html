@@ -371,6 +371,7 @@ tr.duprow td{background:#fffbeb}
 .fsgate{position:absolute;inset:0;z-index:250;background:rgba(11,21,64,.92);display:grid;place-items:center;padding:20px}.fsgate .card{max-width:460px;text-align:center}
 #examLayer.nocopy main,#examLayer.nocopy .sheet-pane{-webkit-user-select:none;user-select:none}@media print{#examLayer.nocopy{display:none!important}}
 .guardbox{background:#fff7f5;border:1px solid #fbd5cc;border-radius:12px;padding:10px 14px;margin-top:12px}.guardlog{font-size:13px;margin:6px 0 0;padding-left:18px}.guardlog li{margin:2px 0}
+.btn.pulse{animation:pulseb 1s ease-in-out 5;box-shadow:0 0 0 4px rgba(37,99,235,.35)}@keyframes pulseb{50%{box-shadow:0 0 0 9px rgba(37,99,235,.12)}}
 .mbg{position:fixed;inset:0;background:rgba(11,21,64,.45);backdrop-filter:blur(3px);display:grid;place-items:center;z-index:300;padding:20px;animation:fi .15s}
 .modal{background:#fff;border-radius:18px;max-width:640px;width:100%;max-height:92vh;overflow:auto;padding:24px;box-shadow:0 30px 80px -20px rgba(0,0,0,.4)}
 .modal.wide{max-width:980px}
@@ -558,7 +559,7 @@ const ICONS = {
 };
 const ic = (n, s = 18) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ''}</svg>`;
 
-function toast(msg, type = '') { const t = document.createElement('div'); t.className = 'toast ' + type; t.textContent = msg; $('#toasts').appendChild(t); setTimeout(() => t.remove(), 3200); }
+function toast(msg, type = '') { const t = document.createElement('div'); t.className = 'toast ' + type; t.textContent = msg; $('#toasts').appendChild(t); setTimeout(() => t.remove(), Math.min(9000, Math.max(3200, String(msg).length * 55))); }
 function modal(html, opt = {}) {
   const bg = document.createElement('div'); bg.className = 'mbg';
   bg.innerHTML = `<div class="modal ${opt.wide ? 'wide' : ''}">${html}</div>`;
@@ -3193,7 +3194,7 @@ VIEWS.examEdit = async (el, p) => {
       if (!n) throw new Error('AI trả về nội dung không đúng định dạng, thầy cô thử lại nhé.');
       append(out, 'ai'); toast(`AI đã tạo ${n} câu – vui lòng kiểm tra lại trước khi giao`, 'ok');
     });
-    if (e.target.closest('[data-ocr]')) { ocrModal({ kind: 'exam', sources: imgIdsIn(ex.sheet || ''), extra: imgIdsIn(ta.value), name: $('#eTitle').value, onUse: t => { append(t, 'teacher'); toast(`Đã đưa ${parseQuestions(t).length} câu vào đề`, 'ok'); } }); return; }
+    if (e.target.closest('[data-ocr]')) { ocrModal({ kind: 'exam', sources: imgIdsIn(ex.sheet || ''), extra: imgIdsIn(ta.value), name: $('#eTitle').value, onUse: t => { append(t, 'teacher'); toast(`Đã thêm ${parseQuestions(t).length} câu vào đề – bấm “Lưu” để lưu đề`, 'ok'); }, onReplace: ta.value.trim() ? t => { const old = parseQuestions(ta.value); ta.value = ''; append(t, 'teacher'); const nq = parseQuestions(ta.value); const k = carryKeys(old, nq); if (k) { ta.value = nq.map((q, i) => qToText(q, i + 1)).join('\n'); refresh(); } toast(`Đã thay đề bằng ${nq.length} câu OCR${k ? ` (giữ ${k} đáp án cũ)` : ''} – bấm “Lưu” để lưu đề`, 'ok'); } : null, replaceLabel: 'Thay thế đề' }); return; }
     const bF = e.target.closest('[data-fact]');
     if (bF) {
       const raw = $('#fRaw')?.value || '';
@@ -3813,7 +3814,8 @@ async function mxUploadExam(g, cat, prov, done) {
   attachEditor(ta, up); up();
   m.querySelector('#uAuto').onclick = () => { ta.value = autoLatex(ta.value); up(); };
   m.querySelector('#uTex').onclick = e => busy(e.currentTarget, async () => { if (!ta.value.trim()) throw new Error('Ô soạn thảo đang trống'); await texDownload(ta.value, m.querySelector('#uTi').value || 'Tai_lieu'); });
-  m.querySelector('#uOcr')?.addEventListener('click', () => ocrModal({ kind: 'exam', files: [LASTF], extra: imgIdsIn(ta.value), name: m.querySelector('#uTi').value, onUse: (t, nm) => { ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + t; if (!m.querySelector('#uTi').value) m.querySelector('#uTi').value = nm; up(); } }));
+  const uDo = mode => (t, nm) => { ocrToEditor(ta, t, mode, m.querySelector('#uSave'), 'Lưu đề'); if (!m.querySelector('#uTi').value) m.querySelector('#uTi').value = nm; up(); };
+  m.querySelector('#uOcr')?.addEventListener('click', () => ocrModal({ kind: 'exam', files: [LASTF], extra: imgIdsIn(ta.value), name: m.querySelector('#uTi').value, onUse: uDo('add'), onReplace: ta.value.trim() ? uDo('replace') : null }));
   m.querySelector('#uAI').onclick = e => busy(e.currentTarget, async () => { ta.value = await aiConvert(ta.value, true); up(); });
   let LASTF = null;
   m.querySelector('#uF').onchange = async e => {
@@ -3838,7 +3840,7 @@ async function mxUploadExam(g, cat, prov, done) {
     const id = uid();
     await Store.put('exams', { id, title, grade: +g, kind: pub ? 'public' : 'class', source: 'upload', libCat: cat, libProv: prov || '', fileName: NAME, desc: `${MXCAT_NAME[cat]}${prov ? ' – ' + prov : ''}`, questions: qs, src: ta.value, settings, classes: cls, published: true, createdBy: ME.id, createdByName: ME.name, createdAt: Date.now() });
     let bk = ''; if (m.querySelector('#uBk').checked) { const r = await saveToBank(qs, { grade: +g, set: 'GV ' + ME.name + ': ' + title }); bk = ` · ${r.added} câu mới vào ngân hàng`; }
-    m.remove(); toast(`Đã lưu đề “${title}” (${qs.length} câu)${cls.length || pub ? ' và giao cho học sinh' : ' vào thư viện'}${bk}`, 'ok'); done && done();
+    m.remove(); toast(`Đã lưu đề “${title}” (${qs.length} câu) vào: Ôn luyện & đề thi › Khối ${g} › ${MXCAT_NAME[cat]}${prov ? ' › ' + prov : ''}${cls.length || pub ? ' – đã giao cho học sinh' : ''}${bk}`, 'ok'); if (done) done(); else go('mxprac', { g, cat, prov: prov || '' });
   });
 }
 async function libAssignModal(ex, done) {
@@ -3857,7 +3859,7 @@ async function libAssignModal(ex, done) {
 }
 function libListHTML(L, subs, classes) {
   if (!L.length) return `<p class="small muted" style="margin:0">Chưa có đề nào. Bấm “Đưa đề Word / PDF” để tải đề lên, kiểm tra rồi bấm “Lưu đề” – đề được lưu lâu dài để giao cho học sinh ôn luyện.</p>`;
-  return `<div class="elist">${L.map(e => { const own = ME.role === 'admin' || e.createdBy === ME.id; const n = subs.filter(x => x.examId === e.id).length; const cl = e.kind === 'public' ? 'Cả khối' : (e.classes || []).map(id => classes.find(c => c.id === id)?.name).filter(Boolean).join(', '); return `<div class="ecard"><div class="meta"><span class="pill ${e.source === 'upload' ? '' : 'pri'}">${e.fileName ? 'Word/PDF' : 'Đề'}</span>${cl ? `<span class="pill ok">${esc(cl)}</span>` : '<span class="pill warn">Chưa giao</span>'}${!own ? `<span class="pill">${esc(e.createdByName || 'GV khác')}</span>` : ''}</div><h4>${esc(e.title)}</h4><div class="small muted">${e.questions.length} câu · ${e.settings?.duration || 0} phút · ${n} lượt làm</div>${e.srcExam ? `<div class="linkpill"><button class="pill xs" data-go="examEdit" data-p="${P({ id: e.srcExam })}">${ic('clipboard', 12)} Tạo từ đề kiểm tra</button></div>` : ''}<div class="acts"><button class="btn sm pri" data-lassign="${e.id}">${ic('send', 15)} Giao lớp</button><button class="btn sm" data-toex="${e.id}" title="Tạo đề kiểm tra từ đề này">${ic('clipboard', 15)} Thành đề KT</button>${own ? `<button class="btn sm" data-go="examEdit" data-p="${P({ id: e.id })}" title="Xem / sửa">${ic('edit', 15)}</button><button class="btn sm" data-go="examResults" data-p="${P({ id: e.id })}" title="Kết quả">${ic('chart', 15)}</button><button class="btn sm danger" data-ldel="${e.id}">${ic('trash', 15)}</button>` : `<button class="btn sm" data-lview="${e.id}" title="Xem đề">${ic('eye', 15)}</button>`}</div></div>`; }).join('')}</div>`;
+  return `<div class="elist">${L.map(e => { const own = ME.role === 'admin' || e.createdBy === ME.id; const n = subs.filter(x => x.examId === e.id).length; const cl = e.kind === 'public' ? 'Cả khối' : (e.classes || []).map(id => classes.find(c => c.id === id)?.name).filter(Boolean).join(', '); return `<div class="ecard"><div class="meta"><span class="pill ${e.source === 'upload' ? '' : 'pri'}">${e.fileName ? 'Word/PDF' : 'Đề'}</span>${cl ? `<span class="pill ok">${esc(cl)}</span>` : '<span class="pill warn">Chưa giao</span>'}${!own ? `<span class="pill">${esc(e.createdByName || 'GV khác')}</span>` : ''}</div><h4>${esc(e.title)}</h4><div class="small muted">${e.questions.length} câu · ${e.settings?.duration || 0} phút · ${n} lượt làm</div>${e.srcExam ? `<div class="linkpill"><button class="pill xs" data-go="examEdit" data-p="${P({ id: e.srcExam })}">${ic('clipboard', 12)} Tạo từ đề kiểm tra</button></div>` : ''}<div class="acts"><button class="btn sm pri" data-lassign="${e.id}">${ic('send', 15)} Giao lớp</button><button class="btn sm" data-toex="${e.id}" title="Tạo đề kiểm tra từ đề này">${ic('clipboard', 15)} Thành đề KT</button>${own && ocrCan() && (e.sheet || imgIdsIn(e.src || '').length) ? `<button class="btn sm" data-locr="${e.id}" title="OCR trang đề / ảnh của đề này rồi thay thế">${ic('image', 15)} OCR</button>` : ''}${own ? `<button class="btn sm" data-go="examEdit" data-p="${P({ id: e.id })}" title="Xem / sửa">${ic('edit', 15)}</button><button class="btn sm" data-go="examResults" data-p="${P({ id: e.id })}" title="Kết quả">${ic('chart', 15)}</button><button class="btn sm danger" data-ldel="${e.id}">${ic('trash', 15)}</button>` : `<button class="btn sm" data-lview="${e.id}" title="Xem đề">${ic('eye', 15)}</button>`}</div></div>`; }).join('')}</div>`;
 }
 
 /* =====================================================================
@@ -3894,7 +3896,10 @@ async function olEditModal(base, done) {
   attachEditor(ta, up); up(); showPages();
   m.querySelector('#oAuto').onclick = () => { ta.value = autoLatex(ta.value); up(); };
   m.querySelector('#oTex').onclick = e => busy(e.currentTarget, async () => { if (!ta.value.trim()) throw new Error('Ô soạn thảo đang trống'); await texDownload(ta.value, m.querySelector('#oTi').value || 'Tai_lieu'); });
-  m.querySelector('#oOcr')?.addEventListener('click', () => ocrModal({ kind: 'outline', files: d.pages.length ? [] : [LASTF], sources: d.pages, extra: imgIdsIn(ta.value), name: m.querySelector('#oTi').value, onUse: (t, nm) => { ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + t; const ti = m.querySelector('#oTi'); if (!ti.value) ti.value = nm; NAME = NAME || nm; up(); } }));
+  const oDo = mode => async (t, nm) => {
+    if (mode === 'replace' && d.pages.length && await ask(`Bỏ luôn <b>${d.pages.length} trang PDF dạng ảnh</b> của đề cương? Đề cương sẽ chỉ còn phần chữ đã OCR (sửa được, gọn nhẹ).`, 'Bỏ ảnh trang')) { d.pages = []; showPages(); }
+    ocrToEditor(ta, t, mode, m.querySelector('#oSave'), 'Lưu đề cương'); const ti = m.querySelector('#oTi'); if (!ti.value) ti.value = nm; NAME = NAME || nm; up(); };
+  m.querySelector('#oOcr')?.addEventListener('click', () => ocrModal({ kind: 'outline', files: d.pages.length ? [] : [LASTF], sources: d.pages, extra: imgIdsIn(ta.value), name: m.querySelector('#oTi').value, onUse: oDo('add'), onReplace: ta.value.trim() || d.pages.length ? oDo('replace') : null, replaceLabel: 'Thay thế đề cương' }));
   m.querySelector('#oAI').onclick = e => busy(e.currentTarget, async () => { ta.value = cleanAI(await callAI(`Chuẩn hoá đề cương ôn tập môn Toán dưới đây: giữ nguyên nội dung và bố cục (tiêu đề, lí thuyết, dạng bài, bài tập), chuyển MỌI công thức sang LaTeX trong $...$, sửa lỗi chính tả do chuyển đổi. Các câu trắc nghiệm giữ dạng "Câu n." với "A. …" và dòng "Đáp án: X" nếu có. Chỉ trả về nội dung.\n\n` + ta.value)); up(); });
   let LASTF = null;
   m.querySelector('#oF').onchange = async e => {
@@ -3919,7 +3924,8 @@ async function olEditModal(base, done) {
     const cls = [...m.querySelectorAll('#oC input[value]:checked')].map(x => x.value);
     const restricted = m.querySelector('#oRs').checked; if (restricted && !cls.length && !m.querySelector('#oPub')?.checked) throw new Error('Đã chọn “chỉ lớp được chọn” – hãy tích ít nhất một lớp.');
     const doc = { ...d, id: d.id || uid(), title, body: ta.value, pages: d.pages, classes: cls, restricted, pub: !!m.querySelector('#oPub')?.checked, published: d.published !== false, updatedAt: Date.now(), createdAt: d.createdAt || Date.now(), createdBy: d.createdBy || ME.id, createdByName: d.createdByName || ME.name };
-    await Store.put('outlines', doc); m.remove(); toast(`Đã lưu đề cương “${title}”${restricted ? ' – chỉ lớp được chọn xem được' : ' – mọi người đăng nhập đều xem được'}`, 'ok'); done && done();
+    await Store.put('outlines', doc); m.remove(); toast(`Đã lưu đề cương “${title}” vào: Đề cương ôn tập › Khối ${doc.grade} › ${MXCAT_NAME[doc.cat] || ''}${doc.province ? ' › ' + doc.province : ''}${restricted ? ' (chỉ lớp được chọn xem được)' : ''}`, 'ok');
+    if (done) done(); else go('outline', { g: doc.grade, cat: doc.cat, prov: doc.province || '' });
   });
 }
 function olShow(body, ans) {
@@ -3962,7 +3968,7 @@ function olCardHTML(d, classes, teacher) {
   const own = ME.role === 'admin' || d.createdBy === ME.id; const nq = olQs(d).length;
   const cl = d.pub ? 'Cả khối' : (d.classes || []).map(id => classes.find(c => c.id === id)?.name).filter(Boolean).join(', ');
   return `<div class="ecard"><div class="meta"><span class="pill pri">${d.pages && d.pages.length ? d.pages.length + ' trang PDF' : 'Word / văn bản'}</span>${nq ? `<span class="pill ok">${nq} câu luyện tập</span>` : ''}${teacher ? (d.restricted ? `<span class="pill warn">${ic('lock', 11)} Chỉ lớp: ${esc(cl || '—')}</span>` : `<span class="pill ok">Mọi người xem được</span>${cl ? `<span class="pill">${esc(cl)}</span>` : ''}`) : ''}${teacher && !own ? `<span class="pill">${esc(d.createdByName || 'GV khác')}</span>` : ''}</div><h4>${esc(d.title)}</h4><div class="small muted">${d.province ? esc(d.province) + ' · ' : ''}${teacher ? '' : esc(d.createdByName || '') + ' · '}cập nhật ${new Date(d.updatedAt || d.createdAt).toLocaleDateString('vi-VN')}</div>
-    <div class="acts"><button class="btn sm pri" data-oread="${d.id}">${ic('eye', 15)} Xem đề cương</button>${teacher ? `<button class="btn sm" data-oasg="${d.id}">${ic('send', 15)} Giao lớp</button>${own ? `<button class="btn sm" data-oedit="${d.id}" title="Sửa">${ic('edit', 15)}</button><button class="btn sm danger" data-odel="${d.id}" title="Xoá">${ic('trash', 15)}</button>` : ''}` : ''}</div></div>`;
+    <div class="acts"><button class="btn sm pri" data-oread="${d.id}">${ic('eye', 15)} Xem đề cương</button>${teacher ? `<button class="btn sm" data-oasg="${d.id}">${ic('send', 15)} Giao lớp</button>${own && ocrCan() ? `<button class="btn sm" data-oocr="${d.id}" title="OCR các trang / ảnh của đề cương này rồi thay thế nội dung">${ic('image', 15)} OCR</button>` : ''}${own ? `<button class="btn sm" data-oedit="${d.id}" title="Sửa">${ic('edit', 15)}</button><button class="btn sm danger" data-odel="${d.id}" title="Xoá">${ic('trash', 15)}</button>` : ''}` : ''}</div></div>`;
 }
 VIEWS.outline = async (el, p) => {
   const teacher = ME.role !== 'student';
@@ -3996,6 +4002,11 @@ VIEWS.outline = async (el, p) => {
   el.querySelectorAll('[data-oread]').forEach(b => b.onclick = () => olReader(all.find(d => d.id === b.dataset.oread)));
   el.querySelectorAll('[data-oasg]').forEach(b => b.onclick = () => olAssign(all.find(d => d.id === b.dataset.oasg), () => go('outline', p)));
   el.querySelectorAll('[data-oedit]').forEach(b => b.onclick = () => olEditModal(all.find(d => d.id === b.dataset.oedit), () => go('outline', p)));
+  el.querySelectorAll('[data-oocr]').forEach(b => b.onclick = () => { const d = clone(all.find(x => x.id === b.dataset.oocr)); const pages = d.pages || [];
+    const save = async (body, msg) => { await Store.put('outlines', { ...d, body, updatedAt: Date.now() }); toast(msg, 'ok'); go('outline', p); };
+    ocrModal({ kind: 'outline', name: d.title, sources: pages, extra: imgIdsIn(d.body), replaceLabel: 'Thay thế đề cương này', useLabel: 'Thêm vào cuối & lưu',
+      onReplace: async t => { if (pages.length && await ask(`Bỏ <b>${pages.length} trang PDF dạng ảnh</b> của đề cương “${esc(d.title)}”, chỉ giữ phần chữ đã OCR?`, 'Bỏ ảnh trang')) d.pages = []; await save(t, `Đã thay nội dung đề cương “${d.title}” bằng kết quả OCR và lưu lại`); },
+      onUse: async t => save((d.body ? d.body.trim() + '\n\n' : '') + t, `Đã thêm kết quả OCR vào đề cương “${d.title}” và lưu lại`) }); });
   el.querySelectorAll('[data-odel]').forEach(b => b.onclick = async () => { if (!await ask('Xoá đề cương này?', 'Xoá', true)) return; await Store.del('outlines', b.dataset.odel); toast('Đã xoá đề cương', 'ok'); go('outline', p); });
   const sp = $('#olProv'); if (sp) sp.onchange = () => go('outline', { cat: 'ts10', prov: sp.value });
 };
@@ -4031,6 +4042,12 @@ VIEWS.mxprac = async (el, p) => {
   el.querySelectorAll('[data-upx]').forEach(b => b.onclick = () => { if (cat === 'ts10' && !prov) return toast('Hãy chọn tỉnh / thành phố trước', 'bad'); mxUploadExam(g, cat, prov, () => go('mxprac', p)); });
   el.querySelectorAll('[data-toex]').forEach(b => b.onclick = () => practiceToExam(allE.find(e => e.id === b.dataset.toex)));
   el.querySelectorAll('[data-lassign]').forEach(b => b.onclick = () => libAssignModal(allE.find(e => e.id === b.dataset.lassign), () => go('mxprac', p)));
+  el.querySelectorAll('[data-locr]').forEach(b => b.onclick = () => { const e = clone(allE.find(x => x.id === b.dataset.locr));
+    const save = async (txt, mode) => { const old = e.questions || []; const qs = parseQuestions(txt); if (!qs.length) throw new Error('Kết quả OCR chưa nhận dạng được câu hỏi nào – hãy sửa lại cho đúng dạng “Câu 1. …”');
+      const k = mode === 'replace' ? carryKeys(old, qs) : 0; const nx = mode === 'replace' ? { ...e, questions: qs, src: txt } : { ...e, questions: [...old, ...qs], src: (e.src ? e.src.trim() + '\n\n' : '') + txt };
+      if (mode === 'replace' && e.sheet && await ask('Bỏ phần “trang đề dạng ảnh” của đề này? Học sinh sẽ làm trên đề dạng chữ vừa OCR.', 'Bỏ ảnh đề')) { delete nx.sheet; }
+      nx.updatedAt = Date.now(); await Store.put('exams', nx); toast(`Đã ${mode === 'replace' ? 'thay' : 'bổ sung'} đề “${e.title}”: ${nx.questions.length} câu${k ? `, giữ ${k} đáp án cũ` : ''} – đã lưu`, 'ok'); go('mxprac', p); };
+    ocrModal({ kind: 'exam', name: e.title, sources: imgIdsIn(e.sheet || ''), extra: imgIdsIn(e.src || ''), replaceLabel: 'Thay thế đề này', useLabel: 'Thêm vào cuối & lưu', onReplace: t => save(t, 'replace'), onUse: t => save(t, 'add') }); });
   el.querySelectorAll('[data-ldel]').forEach(b => b.onclick = async () => { if (!await ask('Xoá đề này khỏi thư viện? (Bài làm của học sinh vẫn được giữ.)', 'Xoá', true)) return; await Store.del('exams', b.dataset.ldel); toast('Đã xoá đề', 'ok'); go('mxprac', p); });
   el.querySelectorAll('[data-lview]').forEach(b => b.onclick = () => { const e = allE.find(x => x.id === b.dataset.lview); modal(`<h3>${esc(e.title)}</h3><div class="hsgbody">${e.questions.map((q, i) => cardHTML(q, i + 1, 'view', { showKey: true, showExplain: true, showTopic: false })).join('')}</div>`, { wide: true }); });
   el.querySelectorAll('[data-mdel]').forEach(b => b.onclick = async () => { if (!await ask('Xoá ma trận này? Các bộ đề đã sinh vẫn giữ nguyên.', 'Xoá', true)) return; await Store.del('matrices', b.dataset.mdel); go('mxprac', p); });
@@ -4576,7 +4593,7 @@ function importModal(g0) { IMP_NAME = '';
   m.querySelector('#iHelp').onclick = helpFormat;
   m.querySelector('#iAuto').onclick = () => { ta.value = autoLatex(ta.value); up(); };
   m.querySelector('#iTex').onclick = e => busy(e.currentTarget, async () => { if (!ta.value.trim()) throw new Error('Ô soạn thảo đang trống'); await texDownload(ta.value, IMP_NAME || 'Tai_lieu'); });
-  m.querySelector('#iOcr')?.addEventListener('click', () => ocrModal({ kind: 'bank', files: [LASTF], extra: imgIdsIn(ta.value), name: IMP_NAME, useLabel: 'Đưa vào ô nhập', onUse: (t, nm) => { ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + t; IMP_NAME = IMP_NAME || nm; up(); } }));
+  m.querySelector('#iOcr')?.addEventListener('click', () => ocrModal({ kind: 'bank', files: [LASTF], extra: imgIdsIn(ta.value), name: IMP_NAME, onUse: (t, nm) => { ocrToEditor(ta, t, 'add', m.querySelector('#iGo'), 'Nhập vào ngân hàng'); IMP_NAME = IMP_NAME || nm; up(); }, onReplace: ta.value.trim() ? (t, nm) => { ocrToEditor(ta, t, 'replace', m.querySelector('#iGo'), 'Nhập vào ngân hàng'); up(); } : null }));
   m.querySelector('#iVer').onclick = e => busy(e.currentTarget, async () => { const r = await aiVerify(parseQuestions(ta.value)); if (r) { ta.value = r.map((q, i) => qToText(q, i + 1)).join('\n'); up(); } });
   m.querySelector('#iAI').onclick = e => busy(e.currentTarget, async () => { ta.value = await aiConvert(ta.value, true); up(); });
   let LASTF = null;
@@ -6760,6 +6777,22 @@ async function ocrWord(text, fmt, name) {
   download(`${noAcc(name || 'Tai_lieu_OCR').replace(/[^\w-]+/g, '_')}_${fmt === 'mathtype' ? 'MathType' : 'Equation'}.docx`, blob, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
   const st = MTDOCX.state(); toast(fmt === 'mathtype' ? `Đã tạo file Word: ${st.n} công thức MathType${st.failed ? `, ${st.failed} công thức giữ dạng Equation` : ''}` : 'Đã tạo file Word (Word Equation)', 'ok');
 }
+// Đưa kết quả OCR vào ô soạn thảo của cửa sổ đang mở + nhắc bấm Lưu
+function ocrToEditor(ta, text, mode, saveBtn, what) {
+  ta.value = mode === 'replace' ? text : (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + text;
+  ta.dispatchEvent(new Event('input'));
+  if (saveBtn) { saveBtn.classList.add('pulse'); saveBtn.scrollIntoView({ block: 'nearest' }); setTimeout(() => saveBtn.classList.remove('pulse'), 6000); }
+  toast(`Đã ${mode === 'replace' ? 'thay nội dung bằng' : 'thêm'} kết quả OCR – bấm “${what}” để lưu`, 'ok');
+}
+// Giữ đáp án cũ khi thay đề bằng bản OCR (cùng số câu, cùng dạng, bản mới chưa có đáp án)
+function carryKeys(oldQs, newQs) {
+  if (!oldQs || oldQs.length !== newQs.length) return 0; let n = 0;
+  newQs.forEach((q, i) => { const o = oldQs[i]; if (!o || o.type !== q.type) return;
+    if (q.type === 'tf') { (q.statements || []).forEach((s, j) => { if (s.ans == null && o.statements?.[j]?.ans != null) { s.ans = o.statements[j].ans; n++; } }); }
+    else if ((q.answer == null || q.answer === '') && o.answer != null && o.answer !== '') { q.answer = o.answer; n++; }
+    if (!q.explain && o.explain) q.explain = o.explain; });
+  return n;
+}
 // ---- Cửa sổ OCR ----
 async function ocrModal(opt = {}) {
   const G = await ocrGuard(); if (!G) return;
@@ -6774,7 +6807,7 @@ async function ocrModal(opt = {}) {
     <div class="row" style="margin-top:8px"><button class="btn pri" id="qGo">${ic('wand', 16)} Bắt đầu OCR</button><button class="btn hide" id="qStop">Dừng</button><span class="sp"></span><span class="small" id="qSt"></span></div>
     <div class="progress hide" id="qB" style="margin-top:8px"><i style="width:0"></i></div>
     <div class="editor" style="margin-top:10px"><div><div class="tb"></div><textarea id="qTx" class="inp mono" style="min-height:300px" placeholder="Kết quả OCR hiện ở đây – sửa trực tiếp được (công thức trong $...$, hình dạng ![hình](img:…))."></textarea></div><div><div class="small muted" id="qCnt" style="margin-bottom:6px"></div><div id="qPv" class="pv"></div></div></div>
-    <div class="mact"><button class="btn" data-close>Đóng</button><button class="btn" id="qTex" title="Tải LaTeX (.tex, kèm hình trong file .zip) – chuyển ngay trên máy, không tốn lượt AI">${ic('download', 15)} LaTeX</button><button class="btn" id="qWm" title="Tải file Word, công thức là đối tượng MathType (nhấp đúp để sửa trong Word)">${ic('download', 15)} Word (MathType)</button><button class="btn" id="qWe" title="Tải file Word, công thức Word Equation">${ic('download', 15)} Word (Equation)</button>${opt.onUse ? `<button class="btn pri" id="qUse">${ic('check', 16)} ${esc(opt.useLabel || (kind === 'outline' ? 'Đưa vào đề cương' : 'Đưa vào đề'))}</button>` : ''}</div>`, { wide: true, sticky: true });
+    <div class="mact"><button class="btn" data-close>Đóng</button><button class="btn" id="qTex" title="Tải LaTeX (.tex, kèm hình trong file .zip) – chuyển ngay trên máy, không tốn lượt AI">${ic('download', 15)} LaTeX</button><button class="btn" id="qWm" title="Tải file Word, công thức là đối tượng MathType (nhấp đúp để sửa trong Word)">${ic('download', 15)} Word (MathType)</button><button class="btn" id="qWe" title="Tải file Word, công thức Word Equation">${ic('download', 15)} Word (Equation)</button>${opt.onUse ? `<button class="btn ${opt.onReplace ? '' : 'pri'}" id="qUse" title="Thêm kết quả OCR vào cuối nội dung đang có">${ic('plus', 16)} ${esc(opt.useLabel || (opt.onReplace ? 'Thêm vào cuối' : kind === 'outline' ? 'Đưa vào đề cương' : 'Đưa vào đề'))}</button>` : ''}${opt.onReplace ? `<button class="btn pri" id="qRep" title="Thay toàn bộ nội dung bằng kết quả OCR">${ic('refresh', 16)} ${esc(opt.replaceLabel || 'Thay thế nội dung')}</button>` : ''}</div>`, { wide: true, sticky: true });
   const ta = m.querySelector('#qTx'), st = m.querySelector('#qSt'), bar = m.querySelector('#qB');
   const up = () => { const qs = parseQuestions(ta.value); m.querySelector('#qCnt').textContent = ta.value.trim() ? (qs.length ? `Nhận dạng được ${qs.length} câu hỏi` : 'Chưa nhận dạng câu hỏi (vẫn dùng được làm đề cương)') : ''; m.querySelector('#qPv').innerHTML = kind === 'outline' || !qs.length ? `<div class="oldoc">${richDoc(olShow(ta.value || '', true))}</div>` : previewHTML(qs); };
   attachEditor(ta, up); up();
@@ -6805,7 +6838,8 @@ async function ocrModal(opt = {}) {
   m.querySelector('#qSa')?.addEventListener('change', e => m.querySelectorAll('.qS').forEach(x => x.checked = e.target.checked));
   m.querySelector('#qWm').onclick = e => busy(e.currentTarget, async () => { if (!ta.value.trim()) throw new Error('Chưa có nội dung'); await ocrWord(ta.value, 'mathtype', nm()); });
   m.querySelector('#qWe').onclick = e => busy(e.currentTarget, async () => { if (!ta.value.trim()) throw new Error('Chưa có nội dung'); await ocrWord(ta.value, 'equation', nm()); });
-  if (opt.onUse) m.querySelector('#qUse').onclick = () => { if (!ta.value.trim()) return toast('Chưa có nội dung', 'bad'); opt.onUse(ta.value, nm()); m.remove(); };
+  if (opt.onUse) m.querySelector('#qUse').onclick = e => busy(e.currentTarget, async () => { if (!ta.value.trim()) throw new Error('Chưa có nội dung – hãy bấm “Bắt đầu OCR” trước'); await opt.onUse(ta.value, nm()); m.remove(); });
+  if (opt.onReplace) m.querySelector('#qRep').onclick = e => busy(e.currentTarget, async () => { if (!ta.value.trim()) throw new Error('Chưa có nội dung – hãy bấm “Bắt đầu OCR” trước'); if (await opt.onReplace(ta.value, nm()) !== false) m.remove(); });
   return m;
 }
 
