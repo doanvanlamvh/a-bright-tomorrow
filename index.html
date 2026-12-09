@@ -412,6 +412,12 @@ tr.duprow td{background:#fffbeb}
 .fmttabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}.fmtt{display:flex;align-items:center;gap:8px;padding:10px 16px;border-radius:12px;border:2px solid var(--fc);background:#fff;color:var(--fc);font:inherit;font-size:15px;cursor:pointer;transition:.15s;box-shadow:0 1px 0 rgba(0,0,0,.04)}.fmtt:hover{background:color-mix(in srgb,var(--fc) 10%,#fff)}.fmtt.on{background:var(--fc);color:#fff;box-shadow:0 6px 16px color-mix(in srgb,var(--fc) 35%,transparent)}.fmtt .cnt{background:color-mix(in srgb,var(--fc) 15%,#fff);color:var(--fc);border-radius:999px;padding:0 8px;font-size:12px;font-weight:800}.fmtt.on .cnt{background:#fff}
 .pill.fmtp{background:color-mix(in srgb,var(--fc) 14%,#fff);color:var(--fc);font-weight:800;border:1px solid color-mix(in srgb,var(--fc) 40%,#fff)}
 .fmtpick{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.fmtopt{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:2px solid color-mix(in srgb,var(--fc) 35%,#fff);border-radius:12px;cursor:pointer;color:var(--fc)}.fmtopt input{display:none}.fmtopt small{color:var(--mut);font-size:11.5px}.fmtopt:has(input:checked){background:var(--fc);color:#fff;border-color:var(--fc)}.fmtopt:has(input:checked) small{color:#fff;opacity:.85}
+.lockln{margin-top:6px;font-size:12.5px;color:#64748b;display:flex;align-items:center;gap:4px}
+.esnote{margin-top:8px;padding:8px 12px;border-radius:10px;background:#fff7ed;border:1px dashed #fdba74;color:#9a3412;font-size:14px}
+.esph{margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#f8fafc}.esph-h{font-weight:700;font-size:14px;margin-bottom:6px;display:flex;gap:6px;align-items:center}
+.esph-l{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}.esph-i{position:relative}.esph-i img{height:110px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:zoom-in}.esph-x{position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;border:0;background:#dc2626;color:#fff;font-weight:900;cursor:pointer}
+.esph-add{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:110px;height:110px;border:2px dashed #93c5fd;border-radius:10px;color:#1d4ed8;font-size:12.5px;text-align:center;cursor:pointer;background:#fff}.esph-add:hover{background:#eff6ff}
+.esans img.qimg{max-width:100%;cursor:zoom-in;border:1px solid var(--line);border-radius:8px;margin:6px 0}
 .mbg{position:fixed;inset:0;background:rgba(11,21,64,.45);backdrop-filter:blur(3px);display:grid;place-items:center;z-index:300;padding:20px;animation:fi .15s}
 .modal{background:#fff;border-radius:18px;max-width:640px;width:100%;max-height:92vh;overflow:auto;padding:24px;box-shadow:0 30px 80px -20px rgba(0,0,0,.4)}
 .modal.wide{max-width:980px}
@@ -691,6 +697,8 @@ function renderMath(text) {
   out.push(textHtml(buf));
   return out.join('');
 }
+// Bấm vào ảnh bài làm tự luận để phóng to
+document.addEventListener('click', e => { const im = e.target.closest('.esans img, .esph-i img'); if (!im || !im.src) return; const v = document.createElement('div'); v.className = 'mbg'; v.style.cssText = 'z-index:600;display:grid;place-items:center;cursor:zoom-out;background:rgba(15,23,42,.88)'; v.innerHTML = `<img src="${im.src}" style="max-width:96vw;max-height:94vh;background:#fff;border-radius:8px">`; v.onclick = () => v.remove(); document.body.appendChild(v); });
 // ---- Tự xếp phương án A B C D: 4 cột nếu mỗi phương án nằm gọn 1 dòng, không thì 2 cột, không thì 1 cột ----
 function fitOptGrids(root = document) {
   root.querySelectorAll('.opts, .ropts').forEach(g => {
@@ -911,7 +919,7 @@ function qWarnings(q) {
 /* =====================================================================
    5. CHẤM ĐIỂM
    ===================================================================== */
-const DEF_SET = { duration: 45, start: '', end: '', attempts: 1, shuffleQ: false, shuffleOpt: false, instant: false, showScore: true, showWrong: true, showAnswer: true, showExplain: true, release: 'now', lateMin: 15, tfMode: 'ladder', scale10: true, pts: { mc: 0.25, tf: 1, sa: 0.5, es: 1 }, maxLeave: 0, oneSession: false, fullscreen: false, noCopy: false };
+const DEF_SET = { duration: 45, start: '', end: '', attempts: 1, shuffleQ: false, shuffleOpt: false, instant: false, showScore: true, showWrong: true, showAnswer: true, showExplain: true, release: 'now', lateMin: 15, tfMode: 'ladder', scale10: true, pts: { mc: 0.25, tf: 1, sa: 0.5, es: 1 }, maxLeave: 0, oneSession: false, fullscreen: false, noCopy: false, esPhoto: true };
 // Giám sát chống gian lận khi làm bài: maxLeave = số lần rời trang được phép (vượt quá → tự nộp; 0 = chỉ ghi nhận)
 const GUARD = { off: { maxLeave: 0, oneSession: false, fullscreen: false, noCopy: false }, std: { maxLeave: 3, oneSession: true, fullscreen: false, noCopy: false }, strict: { maxLeave: 1, oneSession: true, fullscreen: true, noCopy: true } };
 const GUARD_NAME = { off: 'Không giám sát (chỉ ghi nhận rời trang)', std: 'Chuẩn – rời trang quá 3 lần hoặc mở ở 2 nơi → tự nộp bài', strict: 'Nghiêm ngặt – rời trang lần 2 → tự nộp · bắt buộc toàn màn hình · chặn sao chép', custom: 'Tuỳ chỉnh (sửa trong “Sửa đề”)' };
@@ -919,7 +927,7 @@ const guardOf = S => Object.keys(GUARD).find(k => Object.entries(GUARD[k]).every
 const guardSel = (id, S, def) => { const cur = S ? guardOf(S) : def; return `<select id="${id}" class="inp" style="display:inline-block;width:auto;padding:4px 8px">${Object.keys(GUARD_NAME).filter(k => k !== 'custom' || cur === 'custom').map(k => `<option value="${k}" ${k === cur ? 'selected' : ''}>${GUARD_NAME[k]}</option>`).join('')}</select>`; };
 const END_REASON = { time: 'Hết giờ – tự nộp', leave: 'Rời trang quá số lần cho phép – tự nộp', multi: 'Mở bài ở tab / trình duyệt / thiết bị khác – tự kết thúc', teacher: 'Giáo viên kết thúc bài' };
 const guardLogText = s => (s.log || []).filter(e => LOG_NAME[e.k]).map(e => `${new Date(e.t).toLocaleTimeString('vi-VN')} ${LOG_NAME[e.k]}${e.d != null ? ' (' + e.d + ' giây)' : ''}`).join('\n');
-const LOG_NAME = { tab: 'Chuyển tab / thu nhỏ / mở ứng dụng khác', blur: 'Chuyển sang cửa sổ khác', fs: 'Thoát toàn màn hình', reenter: 'Thoát ra rồi vào lại bài', multi: 'Mở bài ở nơi khác', move: 'Chuyển sang thiết bị / tab khác', copy: 'Cố sao chép / chuột phải' };
+const LOG_NAME = { photo: 'Tải ảnh bài làm tự luận', stage2: 'Hoàn thành trắc nghiệm, chuyển sang nộp tự luận', tab: 'Chuyển tab / thu nhỏ / mở ứng dụng khác', blur: 'Chuyển sang cửa sổ khác', fs: 'Thoát toàn màn hình', reenter: 'Thoát ra rồi vào lại bài', multi: 'Mở bài ở nơi khác', move: 'Chuyển sang thiết bị / tab khác', copy: 'Cố sao chép / chuột phải' };
 const TF_LADDER = [0, 0.1, 0.25, 0.5, 1]; // 1 ý đúng: 0,1 · 2 ý: 0,25 · 3 ý: 0,5 · 4 ý: 1 (tỉ lệ theo điểm câu)
 function normAns(s) { return String(s ?? '').trim().replace(/\$/g, '').replace(/\\[dt]?frac\{([^{}]+)\}\{([^{}]+)\}/g, '$1/$2').replace(/\\left|\\right|\\,|\{,\}/g, m => m === '{,}' ? ',' : '').replace(/\s+/g, '').replace(/,/g, '.').replace(/\.$/, '').toLowerCase(); }
 function numVal(s) { s = normAns(s); let m = s.match(/^(-?\d*\.?\d+)\/(-?\d*\.?\d+)$/); if (m) return +m[1] / +m[2]; m = s.match(/^-\((\d*\.?\d+)\/(\d*\.?\d+)\)$/); if (m) return -m[1] / m[2]; if (/^[-+]?\d*\.?\d+$/.test(s)) return +s; return null; }
@@ -3061,7 +3069,7 @@ async function openExam(ex, opt = {}) {
       <ul class="rules">${(() => { const li = (preview || opt.adhoc) ? null : lateInfo(ex); return li ? `<li><b>Giờ thi: ${fmtDate(li.start)}</b>. Chỉ được vào thi trước ${fmtDate(li.cutoff)} (muộn tối đa ${li.min} phút)${li.endAll ? `` : ''}. Em được làm đủ <b>${S.duration || '∞'} phút</b> kể từ khi bấm “Bắt đầu”.</li>` : `<li>Thời gian bắt đầu tính khi em bấm <b>Bắt đầu làm bài</b>; hết giờ hệ thống tự nộp.</li>`; })()}
       <li>${S.tfMode === 'linear' ? 'Câu Đúng/Sai: mỗi ý đúng được 1/4 số điểm của câu.' : 'Câu Đúng/Sai: đúng 1 ý được 10%, 2 ý 25%, 3 ý 50%, cả 4 ý 100% điểm câu.'}</li>
       <li>Câu trả lời ngắn: nhập số, dùng dấu phẩy cho số thập phân (VD: <b>-2,5</b>), phân số viết <b>3/4</b>.</li>
-      ${cnt[3] ? '<li>Câu tự luận: gõ công thức trong cặp dấu $…$, ví dụ <b>$x^2-4=0$</b>.</li>' : ''}
+      ${cnt[3] ? (S.esPhoto !== false && !opt.adhoc && cnt[3] < ex.questions.length ? '<li style="color:#b45309"><b>Phần tự luận:</b> làm trên giấy. Làm xong phần trắc nghiệm, bấm <b>“Hoàn thành trắc nghiệm”</b> để chuyển sang <b>chụp ảnh / tải ảnh bài làm tự luận</b>. Sau bước này em <b>không sửa được</b> phần trắc nghiệm nữa.</li>' : '<li>Câu tự luận: gõ bài làm (công thức trong cặp dấu $…$) hoặc chụp ảnh bài làm trên giấy để gửi.</li>') : ''}
       ${!real ? '<li>Không rời khỏi trang khi đang làm bài – hệ thống ghi nhận số lần rời trang.</li>' : `<li style="color:var(--bad)"><b>Giám sát:</b> hệ thống ghi lại mỗi lần em chuyển tab, thu nhỏ, mở ứng dụng / cửa sổ khác${S.maxLeave ? ` – <b>rời trang quá ${S.maxLeave} lần sẽ TỰ NỘP BÀI</b> (thoát ra rồi vào lại cũng tính 1 lần)` : ''}.</li>${S.oneSession ? '<li style="color:var(--bad)"><b>Chỉ làm bài ở một nơi:</b> mở bài này ở tab khác, trình duyệt khác hoặc máy khác thì bài thi <b>bị kết thúc và tự nộp</b>.</li>' : ''}${S.fullscreen ? '<li>Bài làm ở <b>chế độ toàn màn hình</b>; thoát toàn màn hình được tính là rời trang.</li>' : ''}${S.noCopy ? '<li>Không được sao chép nội dung đề, chuột phải hay in đề.</li>' : ''}`}${S.instant ? '<li>Đề này <b>hiện kết quả từng câu ngay</b> khi em chọn / kiểm tra.</li>' : ''}</ul>
       <div class="row" style="margin-top:20px"><button class="btn" data-x>${ic('left', 16)} Quay lại</button><span class="sp"></span><button class="btn pri" id="bStart">Bắt đầu làm bài ${ic('send', 16)}</button></div></div></div>`;
     layer.querySelector('[data-x]').onclick = close;
@@ -3082,13 +3090,22 @@ async function openExam(ex, opt = {}) {
   // Mỗi học sinh được làm ĐỦ thời gian của đề, tính từ lúc em bấm Bắt đầu (không phụ thuộc giờ đóng đề)
   const endAt = S.duration ? draft.startedAt + S.duration * 60000 : (preview || opt.adhoc) ? Infinity : win.e;
   const numOf = {}; ordParts.forEach(p => p.list.forEach((q, i) => numOf[q.id] = i + 1));
+  // Đề có tự luận: giai đoạn 1 làm trắc nghiệm (tự luận làm trên giấy) → giai đoạn 2 khoá trắc nghiệm, nộp ảnh / bài làm tự luận
+  const hasEs = ex.questions.some(q => q.type === 'es'), hasObj = ex.questions.some(q => q.type !== 'es');
+  const ES2 = !opt.adhoc && S.esPhoto !== false && hasEs && hasObj;
+  draft.photos = draft.photos || {}; if (!draft.stage) draft.stage = ES2 ? 1 : 2;
+  const esLocked = q => ES2 && draft.stage === 1 && q.type === 'es', objLocked = q => ES2 && draft.stage === 2 && q.type !== 'es';
+  const photoBox = id => { const L = draft.photos[id] || []; return `<div class="esph" data-esq="${id}"><div class="esph-h">${ic('image', 16)} Ảnh bài làm${L.length ? ` (${L.length})` : ''}</div><div class="esph-l">${L.map((im, i) => `<span class="esph-i"><img data-img="${im}" alt="ảnh ${i + 1}"><button type="button" class="esph-x" data-phdel="${id}|${im}" title="Xoá ảnh này">✕</button></span>`).join('')}<label class="esph-add">${ic('upload', 18)}<span>Chụp / chọn ảnh</span><input type="file" accept="image/*" multiple class="hide" data-phin="${id}"></label></div><div class="small muted">Chụp rõ, đủ sáng, mỗi trang giấy một ảnh. Có thể gõ thêm vào ô phía trên.</div></div>`; };
   const ctx = id => {
     const q = qmap[id], ck = S.instant && draft.checked[id];
     let extra = '';
-    if (S.instant && !ck && q.type !== 'es') extra = `<div class="qbtns"><button class="btn sm" data-check="${id}">${ic('check', 15)} Kiểm tra câu này</button></div>`;
-    return { ans: draft.answers[id], optOrder: draft.optOrder[id], locked: ck, feedback: ck, showKey: ck && S.showAnswer, showExplain: ck && S.showExplain, extra, pts: qPts(S, q) };
+    if (S.instant && !ck && q.type !== 'es' && !objLocked(q)) extra = `<div class="qbtns"><button class="btn sm" data-check="${id}">${ic('check', 15)} Kiểm tra câu này</button></div>`;
+    if (esLocked(q)) extra = `<div class="esnote">${ic('help', 15)} Làm bài này <b>trên giấy</b>. Khi xong phần trắc nghiệm, bấm <b>“Hoàn thành trắc nghiệm”</b> để chụp ảnh và nộp bài làm tự luận.</div>`;
+    else if (q.type === 'es') extra = photoBox(id);
+    else if (objLocked(q)) extra = `<div class="lockln">${ic('lock', 14)} Đã khoá – phần trắc nghiệm không sửa được nữa</div>`;
+    return { ans: draft.answers[id], optOrder: draft.optOrder[id], locked: ck || esLocked(q) || objLocked(q), feedback: ck, showKey: ck && S.showAnswer, showExplain: ck && S.showExplain, extra, pts: qPts(S, q) };
   };
-  const answered = id => { const a = draft.answers[id]; if (a == null) return false; if (Array.isArray(a)) return a.some(v => v != null); return String(a).trim() !== ''; };
+  const answered = id => { if ((draft.photos?.[id] || []).length) return true; const a = draft.answers[id]; if (a == null) return false; if (Array.isArray(a)) return a.some(v => v != null); return String(a).trim() !== ''; };
   layer.innerHTML = `<div class="exbar"><div class="ttl"><small>${preview ? 'XEM THỬ · ' : ''}Toán ${ex.grade} · ${esc(ME.name)}</small><b>${esc(ex.title)}</b></div><span class="sp"></span>
     <div class="timer" id="tm">${ic('clock', 20)}<span>--:--</span></div><button class="btn acc" id="bSub">${ic('send', 16)} Nộp bài</button><button class="btn ghost" data-x title="Thoát">${ic('x')}</button></div>
     <div class="exprog"><i id="pg" style="width:0"></i></div>
@@ -3129,14 +3146,26 @@ async function openExam(ex, opt = {}) {
   const rer = id => replaceCard(box, qmap[id], cardHTML(qmap[id], numOf[id], 'take', ctx(id)));
   bindQ(box, {
     q: id => qmap[id], get: id => draft.answers[id],
-    set: (id, v, silent) => { if (S.instant && draft.checked[id]) return; if (qmap[id].type === 'mc' && draft.answers[id] === v) v = null; /* bấm lại phương án đang chọn = bỏ chọn */ draft.answers[id] = v; save(); if (!silent) rer(id); drawNav(); },
+    set: (id, v, silent) => { if (S.instant && draft.checked[id]) return; if (esLocked(qmap[id]) || objLocked(qmap[id])) { if (!silent) toast(objLocked(qmap[id]) ? 'Phần trắc nghiệm đã khoá – không sửa được nữa' : 'Hoàn thành trắc nghiệm trước rồi mới nộp bài tự luận', 'bad'); rer(id); return; } if (qmap[id].type === 'mc' && draft.answers[id] === v) v = null; /* bấm lại phương án đang chọn = bỏ chọn */ draft.answers[id] = v; save(); if (!silent) rer(id); drawNav(); },
     check: id => { if (!answered(id)) return toast('Em chưa trả lời câu này'); draft.checked[id] = true; save(); rer(id); drawNav(); }
   });
   let done = false;
+  const toStage2 = async () => {
+    const objIds = draft.order.filter(id => qmap[id].type !== 'es'); const un = objIds.filter(id => !answered(id)).length;
+    if (!await ask(`<b>Hoàn thành phần trắc nghiệm?</b><br>${un ? `<span style="color:var(--bad)">Em còn <b>${un}</b> câu trắc nghiệm chưa trả lời.</span><br>` : ''}Sau khi chuyển sang phần tự luận, em <b>KHÔNG sửa được</b> các câu trắc nghiệm nữa. Hãy kiểm tra lại trước khi tiếp tục.`, 'Chuyển sang nộp tự luận')) return;
+    draft.stage = 2; logEv('stage2'); save(); draft.order.forEach(id => rer(id)); drawNav(); setBtns();
+    const f = draft.order.find(id => qmap[id].type === 'es'); if (f) layer.querySelector('#q_' + CSS.escape(f))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    toast('Đã khoá phần trắc nghiệm. Hãy chụp / tải ảnh bài làm tự luận rồi bấm “Nộp bài”.', 'ok');
+  };
+  const setBtns = () => { const s1 = ES2 && draft.stage === 1; ['#bSub', '#bSub2'].forEach(k => { const b = layer.querySelector(k); if (b) b.innerHTML = s1 ? `${ic('check', 16)} Hoàn thành trắc nghiệm` : `${ic('send', 16)} Nộp bài`; }); };
   const submit = async (auto, reason) => {
     if (done) return; if (auto && !reason) reason = 'time'; if (reason && reason !== 'time') logEv('end', { r: reason });
+    if (!auto && ES2 && draft.stage === 1) return toStage2();
+    if (!auto && ES2) { const noPh = draft.order.filter(id => qmap[id].type === 'es' && !answered(id)).length; if (noPh && !await ask(`Em chưa gửi ảnh / bài làm cho <b>${noPh}</b> bài tự luận. Vẫn nộp bài?`, 'Vẫn nộp')) return; }
     if (!auto) { const un = draft.order.filter(id => !answered(id)).length; if (!await ask(un ? `Em còn <b>${un}</b> câu chưa trả lời. Em vẫn muốn nộp bài?` : 'Em chắc chắn muốn nộp bài?', 'Nộp bài')) return; }
     done = true; clearInterval(timer);
+    // ghép ảnh bài làm tự luận vào câu trả lời
+    for (const [qid, L] of Object.entries(draft.photos || {})) if (L && L.length) draft.answers[qid] = [String(draft.answers[qid] || '').trim(), ...L.map((im, i) => `![Ảnh bài làm ${i + 1}](img:${im})`)].filter(Boolean).join('\n');
     const R = gradeAll(S, ex.questions, draft.answers, {});
     const sub = { id: uid(), examId: ex.id, examTitle: ex.title, grade: ex.grade, kind: ex.kind, seriesId: ex.seriesId || '', userId: ME.id, userName: ME.name, classId: ME.classId || '', startedAt: draft.startedAt, submittedAt: Date.now(), answers: draft.answers, order: draft.order, optOrder: draft.optOrder, tab: draft.tab || 0, auto: !!auto, endReason: auto ? reason : '', log: draft.log || [], essay: {}, ...R, snap: { id: ex.id, title: ex.title, grade: ex.grade, kind: ex.kind, questions: ex.questions, settings: S } };
     if (preview) { TEMP_SUB = sub; close(); go('result', { temp: 1 }); return; }
@@ -3150,7 +3179,16 @@ async function openExam(ex, opt = {}) {
     else toast('Nộp bài thành công!', 'ok');
     go('result', { id: sub.id });
   };
-  layer.querySelector('#bSub').onclick = () => submit(false); layer.querySelector('#bSub2').onclick = () => submit(false);
+  layer.querySelector('#bSub').onclick = () => submit(false); layer.querySelector('#bSub2').onclick = () => submit(false); setBtns();
+  // ---- Ảnh bài làm tự luận: nén ảnh, lưu kho ảnh; khi đang mở máy ảnh / thư viện ảnh thì không tính rời trang
+  const shrinkPhoto = f => new Promise((res, rej) => { const u = URL.createObjectURL(f); const im = new Image(); im.onload = () => { const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight)); const c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); let q = .82, d = c.toDataURL('image/jpeg', q); while (d.length > 700000 && q > .4) { q -= .12; d = c.toDataURL('image/jpeg', q); } res(d); }; im.onerror = () => rej(new Error('Không đọc được ảnh ' + f.name)); im.src = u; });
+  box.addEventListener('click', e => { if (e.target.closest('.esph-add')) { window.__exPick = Date.now(); } const d = e.target.closest('[data-phdel]'); if (d) { e.preventDefault(); const [qid, im] = d.dataset.phdel.split('|'); draft.photos[qid] = (draft.photos[qid] || []).filter(x => x !== im); save(); rer(qid); drawNav(); } }, true);
+  box.addEventListener('change', async e => { const inp = e.target.closest('[data-phin]'); if (!inp) return; const qid = inp.dataset.phin; const fs = [...inp.files]; inp.value = ''; setTimeout(() => { window.__exPick = 0; }, 1500); if (!fs.length) return;
+    if (objLocked(qmap[qid]) || esLocked(qmap[qid])) return toast('Hoàn thành trắc nghiệm trước rồi mới nộp ảnh tự luận', 'bad');
+    toast(`Đang tải ${fs.length} ảnh…`);
+    for (const f of fs) { try { const du = await shrinkPhoto(f); const id = uid(); await Store.put('images', { id, data: du, by: ME.id, at: Date.now() }); IMG_CACHE[id] = du; (draft.photos[qid] = draft.photos[qid] || []).push(id); } catch (er) { toast('Không tải được ảnh: ' + (er.message || er) + ' – kiểm tra mạng rồi thử lại', 'bad'); } }
+    logEv('photo', { n: fs.length }); save(); rer(qid); drawNav(); toast('Đã lưu ảnh bài làm', 'ok'); });
+  window.addEventListener('focus', () => setTimeout(() => { window.__exPick = 0; }, 4000));
   layer.querySelector('[data-x]').onclick = async () => { if (preview || await ask(`Thoát khỏi phòng thi? Bài làm được lưu tạm và <b>thời gian vẫn tiếp tục tính</b>.${real && S.maxLeave ? ' <b>Vào lại bài được tính là một lần rời trang.</b>' : ''}`, 'Thoát')) { if (real) { done = true; draft.hb = 0; lsSet(dkey, draft); Store.put('starts', { id: stId, examId: ex.id, userId: ME.id, userName: ME.name, classId: ME.classId || '', ...draft }).catch(() => { }); } close(); } };
   // ================= GIÁM SÁT KHI LÀM BÀI =================
   const endHere = why => { // phiên này bị đóng vì bài đã được mở / nộp ở nơi khác
@@ -3168,7 +3206,7 @@ async function openExam(ex, opt = {}) {
       warnM = modal(`<h3 style="color:var(--bad)">${ic('x', 20)} Cảnh báo rời khỏi trang làm bài</h3><p>Em vừa rời khỏi trang làm bài (<b>lần ${draft.tab}</b>). Hệ thống đã ghi lại thời điểm và thời gian rời trang, giáo viên sẽ nhìn thấy.</p>${G.max ? `<p style="font-weight:700;color:var(--bad)">${left > 0 ? `Em chỉ còn được rời trang ${left} lần nữa. Lần thứ ${G.max + 1} hệ thống sẽ TỰ NỘP BÀI.` : 'Lần rời trang tiếp theo hệ thống sẽ TỰ NỘP BÀI.'}</p>` : ''}<div class="mact"><button class="btn pri" data-close>Em đã hiểu</button></div>`);
     };
     const countLeave = () => { if (!away || away.counted || done) return; away.counted = true; draft.tab++; logEv(away.k); away.li = draft.log.length - 1; save(); if (G.max && draft.tab > G.max) submit(true, 'leave'); };
-    const leaveStart = k => { if (done) return; if (away) { if (!away.counted && k !== 'blur') { clearTimeout(away.tm); away.k = k; countLeave(); } return; } away = { t: Date.now(), k }; if (k === 'blur') away.tm = setTimeout(countLeave, 2500); else countLeave(); };
+    const leaveStart = k => { if (done) return; if (window.__exPick && Date.now() - window.__exPick < 180000) return; /* đang mở máy ảnh / chọn ảnh bài làm */ if (away) { if (!away.counted && k !== 'blur') { clearTimeout(away.tm); away.k = k; countLeave(); } return; } away = { t: Date.now(), k }; if (k === 'blur') away.tm = setTimeout(countLeave, 2500); else countLeave(); };
     const leaveEnd = () => { if (!away || done) return; clearTimeout(away.tm); const a = away; away = null; if (G.fs && !document.fullscreenElement) { showFs(); } if (a.counted) { const e = draft.log[a.li]; if (e) e.d = Math.round((Date.now() - a.t) / 1000); save(); warnBack(); } };
     on(document, 'visibilitychange', () => document.hidden ? leaveStart('tab') : (document.hasFocus() && leaveEnd()));
     on(window, 'blur', () => setTimeout(() => { if (!document.hasFocus()) leaveStart(document.hidden ? 'tab' : 'blur'); }, 60));
@@ -3452,6 +3490,7 @@ VIEWS.examEdit = async (el, p) => {
       <div class="guardbox"><div class="row" style="margin-bottom:6px"><b>${ic('shield', 16)} Giám sát chống gian lận</b><span class="sp"></span><select class="inp" id="eGuard" style="width:auto;padding:4px 8px"><option value="">Chọn nhanh…</option>${['off', 'std', 'strict'].map(k => `<option value="${k}">${GUARD_NAME[k]}</option>`).join('')}</select></div>
         <div class="row"><div class="fld" style="max-width:260px"><label>Số lần rời trang tối đa (0 = chỉ ghi nhận)</label><input class="inp" type="number" min="0" data-n="maxLeave" value="${S.maxLeave || 0}"></div></div>
         <div class="grid2" style="gap:4px 18px">${tgl('oneSession', 'Chỉ làm ở 1 nơi – mở thêm tab / trình duyệt / thiết bị khác thì tự kết thúc bài')}${tgl('fullscreen', 'Bắt buộc toàn màn hình (máy tính, Android)')}${tgl('noCopy', 'Chặn sao chép, chuột phải, in đề')}</div>
+        <div style="margin-top:6px">${tgl('esPhoto', 'Đề có tự luận: làm xong trắc nghiệm mới chuyển sang nộp ẢNH bài tự luận (khoá phần trắc nghiệm)')}</div>
         <div class="small muted" id="eGuardTx"></div></div>
       <div class="small" style="font-weight:700;margin:12px 0 2px">Sau khi nộp bài, học sinh được xem:</div>
       <div class="grid2" style="gap:4px 18px">${tgl('showScore', 'Điểm số')}${tgl('showWrong', 'Câu sai, ý sai')}${tgl('showAnswer', 'Đáp án đúng')}${tgl('showExplain', 'Lời giải chi tiết')}</div>
