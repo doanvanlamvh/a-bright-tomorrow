@@ -431,6 +431,8 @@ tr.duprow td{background:#fffbeb}
 .mdtwrap{overflow-x:auto;margin:8px 0;max-width:100%}.mdt{border-collapse:collapse;min-width:50%;font-size:inherit;background:#fff}.mdt th,.mdt td{border:1px solid #94a3b8;padding:5px 9px;vertical-align:middle;text-align:left}.mdt th{background:#eef2ff;font-weight:700}.mdt td.mdt-g{font-weight:700;text-align:center;background:#f8fafc}.mdt .katex{font-size:1.05em}
 .deckgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}.deck{border:1px solid var(--line);border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:6px;background:#fff}.deck b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.deck small{color:#64748b}
 .dk-th{position:relative;height:150px;border-radius:10px;overflow:hidden;background:#f1f5f9;cursor:pointer;display:flex;align-items:center;justify-content:center}.dk-th img{width:100%;height:100%;object-fit:cover;object-position:top}.dk-tx{display:flex;flex-direction:column;align-items:center;color:#2563eb;font-weight:700}.dk-pl{position:absolute;inset:auto 8px 8px auto;background:rgba(15,23,42,.7);color:#fff;border-radius:999px;padding:6px;display:flex;opacity:.85}.dk-th:hover .dk-pl{opacity:1;background:#2563eb}
+.convpick{display:grid;gap:8px}.convopt{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:center;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer}.convopt input{grid-row:span 2}.convopt small{color:#64748b}.convopt:has(input:checked){border-color:#4338ca;background:#eef2ff}
+.lockcard{max-width:560px;margin:40px auto;text-align:center}.lk-ic{width:70px;height:70px;border-radius:50%;background:#eef2ff;color:#4338ca;display:flex;align-items:center;justify-content:center;margin:0 auto 10px}.pwshow{font-size:28px;font-weight:800;letter-spacing:3px;text-align:center;background:#f1f5f9;border-radius:12px;padding:14px;margin:8px 0;user-select:all}
 .mbg{position:fixed;inset:0;background:rgba(11,21,64,.45);backdrop-filter:blur(3px);display:grid;place-items:center;z-index:300;padding:20px;animation:fi .15s}
 .modal{background:#fff;border-radius:18px;max-width:640px;width:100%;max-height:92vh;overflow:auto;padding:24px;box-shadow:0 30px 80px -20px rgba(0,0,0,.4)}
 .modal.wide{max-width:980px}
@@ -655,8 +657,11 @@ function texKnown(n) { // lệnh có thật trong KaTeX?
   else ok = TEX_KEEP.has(n) || TEX_GLUE.includes(n);
   TEXK.set(n, ok); return ok;
 }
+// Kí hiệu cung: thống nhất về \stackrel\frown{BC} (giống MathType), thay \overparen, \wideparen, \overset{\frown}…
+const ARC_RX = /\\(?:overparen|wideparen|overarc|arc|over\s+paren)\s*(?=\{)|\\(?:overset|stackrel)\s*(?:\{\s*\\frown\s*\}|\\frown)\s*(?=\{)/g;
+const arcNorm = t => String(t).replace(ARC_RX, '\\stackrel\\frown');
 function texGlue(t) {
-  return String(t).replace(/\\([A-Za-z]+)/g, (m, name) => {
+  return arcNorm(String(t)).replace(/\\([A-Za-z]+)/g, (m, name) => {
     if (name.length < 3 || texKnown(name)) return m;
     for (let k = name.length - 1; k >= 2; k--) { const p = name.slice(0, k); if (texKnown(p)) return TEX_WRAP.has(p) ? `\\${p}{${name.slice(k)}}` : `\\${p} ${name.slice(k)}`; }
     return m;
@@ -1909,7 +1914,7 @@ function texTmpl(n) {
     case 31: return (v & 3) === 1 ? `\\overleftarrow{${s[0]}}` : (v & 3) === 3 ? `\\overleftrightarrow{${s[0]}}` : `\\overrightarrow{${s[0]}}`;
     case 32: return `\\widetilde{${s[0]}}`;
     case 33: return `\\widehat{${s[0]}}`;
-    case 34: return `\\overset{\\frown}{${s[0]}}`;
+    case 34: return `\\stackrel\\frown{${s[0]}}`;
     case 35: return `${s[0]}\\,\\big|_{${s[1] || ''}}`;
     case 36: return `\\cancel{${s[0]}}`;
     case 37: return `\\boxed{${s[0]}}`;
@@ -1958,9 +1963,9 @@ function ommlTex(n) {
     case 'm:m': return `\\begin{matrix}${kids(n).filter(c => c.nodeName === 'm:mr').map(r => kids(r).filter(c => c.nodeName === 'm:e').map(ommlTex).join(' & ')).join(' \\\\ ')}\\end{matrix}`;
     case 'm:nary': { const c = val(n, 'm:naryPr', 'm:chr'); const op = c ? mtCharTex(c.codePointAt(0)) : '\\int'; const sb = T(ch(n, 'm:sub')), sp = T(ch(n, 'm:sup')); return `${op}${/\\(sum|prod|bigcup|bigcap)/.test(op) ? '\\limits' : ''}${sb ? `_{${sb}}` : ''}${sp ? `^{${sp}}` : ''} ${T(ch(n, 'm:e'))}`; }
     case 'm:func': { const f = kids(ch(n, 'm:fName')).map(ommlTex).join('').replace(/\\text\{([^}]*)\}/, '$1'); return `${FUNCS.has(f) ? '\\' + f : f.startsWith('\\') ? f : `\\operatorname{${f}}`} ${T(ch(n, 'm:e'))}`; }
-    case 'm:acc': { const c = val(n, 'm:accPr', 'm:chr'); const e = T(ch(n, 'm:e')); const cp = c ? c.codePointAt(0) : 0x302; const m = { 0x302: '\\widehat', 0x5E: '\\widehat', 0x303: '\\widetilde', 0x7E: '\\widetilde', 0x307: '\\dot', 0x308: '\\ddot', 0x20D7: '\\overrightarrow', 0x2192: '\\overrightarrow', 0x305: '\\overline', 0x304: '\\overline', 0xAF: '\\overline', 0x306: '\\breve', 0x30C: '\\check', 0x2322: '\\overset{\\frown}', 0x311: '\\overset{\\frown}', 0x20D6: '\\overleftarrow', 0x20E1: '\\overleftrightarrow' }[cp] || '\\widehat'; return `${m}{${e}}`; }
+    case 'm:acc': { const c = val(n, 'm:accPr', 'm:chr'); const e = T(ch(n, 'm:e')); const cp = c ? c.codePointAt(0) : 0x302; const m = { 0x302: '\\widehat', 0x5E: '\\widehat', 0x303: '\\widetilde', 0x7E: '\\widetilde', 0x307: '\\dot', 0x308: '\\ddot', 0x20D7: '\\overrightarrow', 0x2192: '\\overrightarrow', 0x305: '\\overline', 0x304: '\\overline', 0xAF: '\\overline', 0x306: '\\breve', 0x30C: '\\check', 0x2322: '\\stackrel\\frown', 0x311: '\\stackrel\\frown', 0x20D6: '\\overleftarrow', 0x20E1: '\\overleftrightarrow' }[cp] || '\\widehat'; return `${m}{${e}}`; }
     case 'm:bar': return val(n, 'm:barPr', 'm:pos') === 'bot' ? `\\underline{${T(ch(n, 'm:e'))}}` : `\\overline{${T(ch(n, 'm:e'))}}`;
-    case 'm:groupChr': { const pos = val(n, 'm:groupChrPr', 'm:pos'); return pos === 'top' ? `\\overbrace{${T(ch(n, 'm:e'))}}` : `\\underbrace{${T(ch(n, 'm:e'))}}`; }
+    case 'm:groupChr': { const pos = val(n, 'm:groupChrPr', 'm:pos'); const gc = val(n, 'm:groupChrPr', 'm:chr'); if (gc && /[⏜⌒︵]/.test(gc)) return `\\stackrel\\frown{${T(ch(n, 'm:e'))}}`; return pos === 'top' ? `\\overbrace{${T(ch(n, 'm:e'))}}` : `\\underbrace{${T(ch(n, 'm:e'))}}`; }
     case 'm:limLow': { const e = T(ch(n, 'm:e')); const l = T(ch(n, 'm:lim')); return /^\\lim|^lim$/.test(e) ? `\\lim_{${l}}` : `\\underset{${l}}{${e}}`; }
     case 'm:limUpp': return `\\overset{${T(ch(n, 'm:lim'))}}{${T(ch(n, 'm:e'))}}`;
     case 'm:t': case 'w:t': return uniTex(n.textContent);
@@ -2783,7 +2788,7 @@ let ROUTE = { v: '', p: {} };
 function navItems() {
   if (ME.role === 'student') return [['home', 'Trang chủ', 'home'], ['practice', 'Lấy bài tập', 'target'], ['tests', 'Làm bài kiểm tra', 'clipboard'], ['outline', 'Đề cương ôn tập', 'book'], ['hsg', 'Toán HSG', 'trophy'], ['myresults', 'Kết quả của tôi', 'chart'], ['account', 'Tài khoản', 'user']];
   const a = [['dash', 'Tổng quan', 'home'], ['exams', 'Đề kiểm tra', 'clipboard'], ['mxprac', 'Ôn luyện & đề thi', 'grid'], ['outline', 'Đề cương ôn tập', 'book'], ['bank', 'Ngân hàng câu hỏi', 'layers'], ['classes', 'Lớp học & Học sinh', 'users'], ['practice', 'Kho bài tập', 'target'], ['hsg', 'Toán HSG', 'trophy']];
-  a.push(['ocrword', 'OCR ảnh / PDF → Word', 'file'], ['slideshow', 'Trình chiếu tài liệu', 'play'], ['activity', 'Thống kê truy cập', 'chart']);
+  a.push(['ocrword', 'OCR ảnh / PDF → Word', featOk('ocr') ? 'file' : 'lock'], ['slideshow', 'Trình chiếu tài liệu', featOk('pres') ? 'play' : 'lock'], ['activity', 'Thống kê truy cập', 'chart']);
   if (ME.role === 'admin') a.push(['users', 'Người dùng', 'shield']);
   a.push(['aisettings', 'Cài đặt AI', 'sparkles'], ['account', 'Tài khoản', 'user']);
   return a;
@@ -3726,7 +3731,7 @@ function previewHTML(qs, set) {
 
 VIEWS.examEdit = async (el, p) => {
   let ex = p.id ? await Store.get('exams', p.id) : null;
-  if (!ex) ex = { id: uid(), title: '', grade: +(p.grade || 9), kind: 'class', source: 'teacher', desc: '', src: '', questions: [], settings: { ...clone(DEF_SET), ...GUARD.std }, classes: [], published: true, createdBy: ME.id, createdByName: ME.name, createdAt: Date.now(), isNew: true };
+  if (!ex) ex = { id: uid(), title: p.title || '', grade: +(p.grade || 9), kind: 'class', source: 'teacher', desc: '', src: p.src || (p.srcKey ? sessionStorage.getItem(p.srcKey) || '' : ''), questions: [], settings: { ...clone(DEF_SET), ...GUARD.std }, classes: [], published: true, createdBy: ME.id, createdByName: ME.name, createdAt: Date.now(), isNew: true };
   ex.settings = { ...clone(DEF_SET), ...ex.settings, pts: { ...DEF_SET.pts, ...(ex.settings?.pts || {}) } };
   if (!ex.src && ex.questions.length) ex.src = ex.questions.map((q, i) => qToText(q, i + 1)).join('\n');
   const S = ex.settings; const classes = await myClasses(); const bank = await Store.all('bank'); let MXLIST = await Store.all('matrices'); let MX = ex.matrix ? clone(ex.matrix) : newMatrix(ex.grade);
@@ -4550,7 +4555,7 @@ async function libMoveModal(e, done) {
   });
 }
 const libBucket = (e, g, cat, prov) => e.libCat && +e.grade === +g && e.libCat === cat && (cat !== 'ts10' || !prov || (e.libProv || '') === prov);
-async function mxUploadExam(g, cat, prov, done, fmt0, mon0) {
+async function mxUploadExam(g, cat, prov, done, fmt0, mon0, pre) {
   const classes = await myClasses(); let NAME = '';
   const m = modal(`<h3>${ic('upload', 20)} Đưa đề Word / PDF · ${esc(MXCAT_NAME[cat])} – Toán ${g}${prov ? ' – ' + esc(prov) : ''}</h3>
     <div class="row"><div class="fld" style="flex:2;min-width:240px"><label>Tên đề</label><input id="uTi" class="inp" placeholder="VD: Đề ${esc(MXCAT_NAME[cat].toLowerCase())} Toán ${g} – năm học 2025–2026"></div><div class="fld" style="max-width:150px"><label>Thời gian (phút)</label><input id="uTm" class="inp" type="number" min="0" value="${MXCAT_TIME[cat]}"></div>
@@ -4565,6 +4570,7 @@ async function mxUploadExam(g, cat, prov, done, fmt0, mon0) {
   let fmtTouched = !!fmt0; m.querySelectorAll('[name=uFmt]').forEach(r => r.onchange = () => { fmtTouched = true; });
   const ta = m.querySelector('#uTx'); const up = () => { const qs = parseQuestions(ta.value); m.querySelector('#uCnt').textContent = `Nhận dạng được ${qs.length} câu`; m.querySelector('#uPv').innerHTML = previewHTML(qs);
     if (cat === 'ts10' && qs.length) { const a = exFmtAuto(qs); m.querySelector('#uFmtS').textContent = `– web gợi ý: ${EXFMT_N[a][1]}`; if (!fmtTouched) { const r = m.querySelector(`[name=uFmt][value=${a}]`); if (r) r.checked = true; } } };
+  if (pre?.text) { ta.value = pre.text; if (pre.title) m.querySelector('#uTi').value = pre.title; }
   attachEditor(ta, up); up();
   m.querySelector('#uAuto').onclick = () => { ta.value = autoLatex(ta.value); up(); };
   m.querySelector('#uKey').onclick = () => keyModal(() => ta.value, t => { ta.value = t; up(); });
@@ -5751,7 +5757,7 @@ VIEWS.users = async (el, p) => {
     <td><select class="inp" style="padding:6px 8px" data-role="${u.id}" ${u.id === ME.id ? 'disabled' : ''}>${['student', 'teacher', 'admin'].map(k => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${ROLE_NAME[k]}</option>`).join('')}</select></td>
     <td>${u.role === 'student' ? `<select class="inp" style="padding:6px 8px" data-cl="${u.id}"><option value="">—</option>${classes.map(c => `<option value="${c.id}" ${u.classId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}</td>
     <td><label class="tg"><input type="checkbox" data-apv="${u.id}" ${u.approved ? 'checked' : ''} ${u.id === ME.id ? 'disabled' : ''}><i></i></label></td>
-    <td style="text-align:right;white-space:nowrap">${u.username && u.id !== ME.id ? `<button class="btn sm" data-cpw="${u.id}">${ic('edit', 14)} Đổi MK</button> <button class="btn sm" data-rpw="${u.id}" title="Về mật khẩu gốc: ${esc(u.pw0 || DEF_PW)}">${ic('refresh', 14)} Khôi phục gốc</button> ` : ''}${u.id !== ME.id ? `<button class="btn sm danger" data-du="${u.id}">${ic('trash', 14)}</button>` : ''}</td></tr>`;
+    <td style="text-align:right;white-space:nowrap">${u.role === 'teacher' ? `<button class="btn sm ${u.unlock?.h ? 'acc' : ''}" data-unl="${u.id}" title="${u.unlock?.h ? 'Đang mở: ' + (u.unlock.feats || []).map(k => FEAT_N[k]).join(', ') : 'Cấp mật khẩu mở Trình chiếu tài liệu / OCR → Word'}">${ic(u.unlock?.h ? 'key' : 'lock', 14)} ${u.unlock?.h ? 'Đã mở khoá' : 'Mở khoá chức năng'}</button> ` : ''}${u.username && u.id !== ME.id ? `<button class="btn sm" data-cpw="${u.id}">${ic('edit', 14)} Đổi MK</button> <button class="btn sm" data-rpw="${u.id}" title="Về mật khẩu gốc: ${esc(u.pw0 || DEF_PW)}">${ic('refresh', 14)} Khôi phục gốc</button> ` : ''}${u.id !== ME.id ? `<button class="btn sm danger" data-du="${u.id}">${ic('trash', 14)}</button>` : ''}</td></tr>`;
   const table = (arr, head = true) => `<div class="tblwrap"><table class="tbl">${head ? '<thead><tr><th>Họ và tên</th><th>Tài khoản</th><th>Vai trò</th><th>Lớp</th><th>Duyệt</th><th></th></tr></thead>' : ''}<tbody>${arr.map(row).join('')}</tbody></table></div>`;
   let body;
   if (r === 'byt') {
@@ -5783,6 +5789,7 @@ VIEWS.users = async (el, p) => {
   el.querySelectorAll('[data-role]').forEach(s => s.onchange = () => upd(s.dataset.role, u => u.role = s.value).then(() => go('users', p)));
   el.querySelectorAll('[data-cl]').forEach(s => s.onchange = () => upd(s.dataset.cl, u => { u.classId = s.value; u.grade = classes.find(c => c.id === s.value)?.grade || ''; }));
   el.querySelectorAll('[data-apv]').forEach(s => s.onchange = () => upd(s.dataset.apv, u => u.approved = s.checked));
+  el.querySelectorAll('[data-unl]').forEach(b => b.onclick = () => unlockModal(users.find(x => x.id === b.dataset.unl), () => go('users', p)));
   el.querySelectorAll('[data-cpw]').forEach(b => b.onclick = () => changePwModal(users.find(x => x.id === b.dataset.cpw), () => go('users', p)));
   el.querySelectorAll('[data-rpw]').forEach(b => b.onclick = () => restorePw(users.find(x => x.id === b.dataset.rpw), () => go('users', p)));
   el.querySelectorAll('[data-du]').forEach(b => b.onclick = async () => { if (await ask('Xoá tài khoản này?', 'Xoá', true)) { await Store.del('users', b.dataset.du); go('users', p); } });
@@ -5991,6 +5998,70 @@ async function actCollect(R, clsIds) {
   rows.sort((a, b) => a.cls.localeCompare(b.cls, 'vi') || lastName(a.u.name).localeCompare(lastName(b.u.name), 'vi') || a.u.name.localeCompare(b.u.name, 'vi'));
   return { rows, classes };
 }
+/* ===== Chuyển tài liệu OCR thành đề luyện / đề kiểm tra / đề cương cho học sinh ===== */
+async function toStudentModal(d) {
+  const qs = parseQuestions(d.text || ''); const g0 = +(lsGet('conv_g') || 9);
+  const m = modal(`<h3>${ic('send', 20)} Chuyển “${esc(d.title || 'Tài liệu')}” cho học sinh</h3>
+    <p class="small muted" style="margin-top:-6px">Nhận dạng được <b>${qs.length}</b> câu hỏi${qs.length ? '' : ' (chưa theo mẫu “Câu 1. …” – vẫn làm đề cương được)'}. Chọn nơi đưa đề; cửa sổ tiếp theo cho chọn lớp, thời gian… rồi bấm Lưu.</p>
+    <div class="convpick">
+      <label class="convopt"><input type="radio" name="cvK" value="lib" checked><b>${ic('grid', 16)} Đề ôn luyện theo kì</b><small>Mục “Ôn luyện & đề thi”: giữa kì, cuối kì, thi vào 10… – chọn lớp được giao</small></label>
+      <label class="convopt"><input type="radio" name="cvK" value="exam"><b>${ic('clipboard', 16)} Đề kiểm tra / luyện tập giao lớp</b><small>Mục “Đề kiểm tra”: hẹn giờ, chống gian lận, chấm điểm</small></label>
+      <label class="convopt"><input type="radio" name="cvK" value="ol"><b>${ic('book', 16)} Đề cương ôn tập</b><small>Học sinh xem, ẩn / hiện đáp án, làm thử câu trắc nghiệm</small></label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <div class="fld" style="max-width:120px"><label>Khối</label><select class="inp" id="cvG">${[6, 7, 8, 9].map(g => `<option ${g === g0 ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
+      <div class="fld" id="cvCw" style="max-width:220px"><label>Kì / loại đề</label><select class="inp" id="cvC"></select></div>
+      <div class="fld" id="cvPw" style="max-width:240px"><label>Tỉnh / thành phố</label><select class="inp" id="cvP">${PROVINCES.map(([n]) => `<option>${esc(n)}</option>`).join('')}</select></div>
+      <div class="fld" id="cvMw" style="max-width:190px"><label>Ôn vào tháng</label>${monSel('cvM', curSchoolMonth())}</div>
+    </div>
+    <div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="cvOk">${ic('send', 16)} Tiếp tục</button></div>`);
+  const k = () => m.querySelector('[name=cvK]:checked').value, g = () => +m.querySelector('#cvG').value, c = () => m.querySelector('#cvC').value;
+  const sync = () => { const sel = m.querySelector('#cvC'), cur = sel.value; sel.innerHTML = mxCatsFor(g()).map(([x, n]) => `<option value="${x}" ${x === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
+    m.querySelector('#cvCw').style.display = k() === 'exam' ? 'none' : ''; const ts = k() !== 'exam' && c() === 'ts10'; m.querySelector('#cvPw').style.display = ts ? '' : 'none'; m.querySelector('#cvMw').style.display = ts && k() === 'lib' ? '' : 'none'; };
+  m.querySelectorAll('[name=cvK]').forEach(r => r.onchange = sync); m.querySelector('#cvG').onchange = sync; m.querySelector('#cvC').onchange = sync; sync();
+  m.querySelector('#cvOk').onclick = async () => {
+    const K = k(), G = g(), C = c(), PV = C === 'ts10' ? m.querySelector('#cvP').value : '', MO = +m.querySelector('#cvM').value; lsSet('conv_g', G); m.remove();
+    if (K === 'exam') { const key = 'conv_' + uid(); sessionStorage.setItem(key, d.text || ''); return go('examEdit', { grade: G, title: d.title || '', srcKey: key }); }
+    if (K === 'lib') return mxUploadExam(G, C, PV, () => go('mxprac', { g: G, cat: C, prov: PV, mon: C === 'ts10' ? MO : '' }), '', C === 'ts10' ? MO : '', { text: d.text || '', title: d.title || '' });
+    return olEditModal({ grade: G, cat: C, province: PV, title: d.title || '', body: d.text || '' }, () => go('outline', { g: G, cat: C }));
+  };
+}
+
+/* ===== Khoá chức năng riêng (Trình chiếu tài liệu, OCR → Word): Admin cấp mật khẩu cho từng giáo viên ===== */
+const FEAT_N = { pres: 'Trình chiếu tài liệu', ocr: 'OCR ảnh / PDF → Word' };
+const featOk = f => !!ME && (ME.role === 'admin' || ((ME.unlock?.feats || []).includes(f) && !!ME.unlock.h && localStorage.getItem('unl_' + ME.id) === ME.unlock.h));
+async function featGate(el, f) {
+  if (ME.role === 'admin') return true; await hsgMe(); if (featOk(f)) return true;
+  const has = (ME.unlock?.feats || []).includes(f);
+  el.innerHTML = `<div class="card lockcard"><div class="lk-ic">${ic('lock', 34)}</div><h3>${esc(FEAT_N[f])} – cần mật khẩu riêng</h3>
+    ${has ? `<p class="small muted">Nhập mật khẩu Quản trị viên đã cấp cho thầy / cô (chỉ cần nhập một lần trên mỗi máy).</p>
+      <div class="row" style="justify-content:center"><input class="inp" id="lkPw" type="password" placeholder="Mật khẩu chức năng" style="max-width:260px" autocomplete="off"><button class="btn pri" id="lkGo">${ic('key', 16)} Mở khoá</button></div>`
+      : `<p class="small muted">Chức năng này đang khoá. Liên hệ <b>Quản trị viên</b> để được cấp mật khẩu riêng (mục Người dùng › Mở khoá chức năng).</p>`}</div>`;
+  const go1 = async () => { const pw = el.querySelector('#lkPw').value.trim(); if (!pw) return; await hsgMe(); const h = await sha16(pw + '|' + ME.id);
+    if (ME.unlock?.h === h && (ME.unlock.feats || []).includes(f)) { localStorage.setItem('unl_' + ME.id, h); toast('Đã mở khoá', 'ok'); go(ROUTE.v, ROUTE.p); } else toast('Mật khẩu chưa đúng', 'bad'); };
+  if (has) { el.querySelector('#lkGo').onclick = go1; el.querySelector('#lkPw').onkeydown = e => { if (e.key === 'Enter') go1(); }; setTimeout(() => el.querySelector('#lkPw')?.focus(), 50); }
+  return false;
+}
+const rndPw = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; return Array.from(crypto.getRandomValues(new Uint8Array(8)), x => A[x % A.length]).join(''); };
+function unlockModal(u, done) {
+  const cur = u.unlock || {}; const m = modal(`<h3>${ic('key', 20)} Mở khoá chức năng – ${esc(u.name)}</h3>
+    <p class="small muted" style="margin-top:-6px">Mỗi giáo viên một mật khẩu riêng. Giáo viên nhập mật khẩu này một lần trên mỗi máy để dùng các chức năng được chọn. Cấp mật khẩu mới thì mật khẩu cũ hết hiệu lực.</p>
+    ${Object.entries(FEAT_N).map(([k, n]) => `<label class="tg" style="margin:6px 0"><input type="checkbox" class="ulF" value="${k}" ${(cur.feats || ['pres', 'ocr']).includes(k) ? 'checked' : ''}><i></i>${esc(n)}${k === 'ocr' ? ' <span class="small muted">(OCR không giới hạn trang)</span>' : ''}</label>`).join('')}
+    <div class="row" style="margin-top:8px"><div class="fld" style="max-width:260px"><label>Mật khẩu chức năng</label><input class="inp mono" id="ulP" value="${rndPw()}"></div><button class="btn" id="ulR" style="align-self:flex-end">${ic('refresh', 15)} Tạo ngẫu nhiên</button></div>
+    ${cur.h ? `<p class="small">Đang mở: <b>${(cur.feats || []).map(k => FEAT_N[k]).join(', ') || '—'}</b> · cấp lúc ${fmtDate(cur.at)}</p>` : ''}
+    <div class="mact">${cur.h ? `<button class="btn danger" id="ulX">${ic('lock', 15)} Thu hồi</button>` : ''}<span class="sp"></span><button class="btn" data-close>Huỷ</button><button class="btn pri" id="ulOk">${ic('check', 16)} Cấp mật khẩu</button></div>`);
+  m.querySelector('#ulR').onclick = () => m.querySelector('#ulP').value = rndPw();
+  m.querySelector('#ulX')?.addEventListener('click', async () => { const x = await Store.get('users', u.id); delete x.unlock; await Store.put('users', x); m.remove(); toast('Đã thu hồi quyền', 'ok'); done && done(); });
+  m.querySelector('#ulOk').onclick = async () => {
+    const pw = m.querySelector('#ulP').value.trim(), feats = [...m.querySelectorAll('.ulF:checked')].map(x => x.value);
+    if (pw.length < 4) return toast('Mật khẩu tối thiểu 4 kí tự', 'bad'); if (!feats.length) return toast('Chọn ít nhất 1 chức năng', 'bad');
+    const x = await Store.get('users', u.id); x.unlock = { h: await sha16(pw + '|' + u.id), feats, at: Date.now(), by: ME.id }; await Store.put('users', x); m.remove();
+    done && done();
+    const m2 = modal(`<h3>${ic('check', 20)} Đã cấp mật khẩu</h3><p>Gửi mật khẩu này cho <b>${esc(u.name)}</b>:</p><div class="pwshow mono" id="ulShow">${esc(pw)}</div><p class="small muted">Mở được: ${feats.map(k => FEAT_N[k]).join(', ')}. Web không lưu mật khẩu gốc – hãy ghi lại trước khi đóng.</p><div class="mact"><button class="btn" id="ulC">${ic('copy', 15)} Sao chép</button><button class="btn pri" data-close>Đóng</button></div>`);
+    m2.querySelector('#ulC').onclick = () => { navigator.clipboard?.writeText(pw); toast('Đã sao chép', 'ok'); };
+  };
+}
+
 /* =====================================================================
    OCR ẢNH / PDF → WORD (trang riêng ở menu trái)
    ===================================================================== */
@@ -6003,6 +6074,7 @@ function bindDrop(el, onFiles) {
   el.addEventListener('drop', e => { if (!e.dataTransfer?.files?.length) return; e.preventDefault(); el.classList.remove('on'); onFiles([...e.dataTransfer.files]); });
 }
 VIEWS.ocrword = async el => {
+  if (!(await featGate(el, 'ocr'))) return;
   const docs = mine(await Store.all('ocrdocs'));
   el.innerHTML = `<div class="card"><h3 style="margin-top:0">${ic('file', 20)} Chuyển ảnh / PDF sang Word công thức MathType hoặc Equation</h3>
     <p class="small muted" style="margin-top:-4px">AI đọc từng trang (cả bản scan, ảnh chụp điện thoại), chuyển công thức sang LaTeX, cắt hình vẽ, giữ bảng biểu → tải về <b>Word MathType</b>, <b>Word Equation</b> hoặc <b>LaTeX</b>. Đề chưa có lời giải → bấm <b>Giải bằng AI</b>.${ocrCan() ? '' : ' <b>Cần quyền OCR</b> (quản trị viên hoặc giáo viên được cấp mã).'}</p>
@@ -6010,7 +6082,7 @@ VIEWS.ocrword = async el => {
     <div class="row small" style="margin-top:8px"><span class="muted">Kết quả được lưu ở danh sách bên dưới để tải lại Word bất cứ lúc nào – không tốn thêm lượt OCR.</span></div></div>
     <div class="card"><h3 style="margin-top:0">${ic('layers', 18)} Tài liệu đã chuyển (${docs.length})</h3>
     ${docs.length ? docs.map(d => `<div class="trow"><div class="ti">${ic('file', 22)}</div><div class="tx"><b>${esc(d.title || 'Tài liệu')}</b><small>${fmtDate(d.at)} · ${(d.text || '').length.toLocaleString('vi-VN')} kí tự${imgIdsIn(d.text).length ? ' · ' + imgIdsIn(d.text).length + ' hình' : ''}</small></div>
-      <div class="row" style="gap:6px"><button class="btn sm pri" data-ow="open" data-id="${d.id}">${ic('edit', 14)} Mở / sửa</button><button class="btn sm" data-ow="mt" data-id="${d.id}">${ic('download', 14)} Word MathType</button><button class="btn sm" data-ow="eq" data-id="${d.id}">${ic('download', 14)} Word Equation</button><button class="btn sm" data-ow="tex" data-id="${d.id}">LaTeX</button><button class="btn sm" data-ow="pres" data-id="${d.id}">${ic('play', 14)} Trình chiếu</button><button class="btn sm ghost danger" data-ow="del" data-id="${d.id}">${ic('trash', 14)}</button></div></div>`).join('') : emptyBox('file', 'Chưa có tài liệu nào', 'Kéo thả file PDF / ảnh vào khung phía trên để bắt đầu.')}</div>`;
+      <div class="row" style="gap:6px"><button class="btn sm pri" data-ow="open" data-id="${d.id}">${ic('edit', 14)} Mở / sửa</button><button class="btn sm acc" data-ow="stu" data-id="${d.id}" title="Đưa thành đề ôn luyện, đề kiểm tra hoặc đề cương cho học sinh (chọn khối, kì, lớp…)">${ic('send', 14)} Chuyển thành đề cho HS</button><button class="btn sm" data-ow="mt" data-id="${d.id}">${ic('download', 14)} Word MathType</button><button class="btn sm" data-ow="eq" data-id="${d.id}">${ic('download', 14)} Word Equation</button><button class="btn sm" data-ow="tex" data-id="${d.id}">LaTeX</button><button class="btn sm" data-ow="pres" data-id="${d.id}">${ic('play', 14)} Trình chiếu</button><button class="btn sm ghost danger" data-ow="del" data-id="${d.id}">${ic('trash', 14)}</button></div></div>`).join('') : emptyBox('file', 'Chưa có tài liệu nào', 'Kéo thả file PDF / ảnh vào khung phía trên để bắt đầu.')}</div>`;
   const save = id => async (text, name) => { const o = id ? await Store.get('ocrdocs', id) : null; await Store.put('ocrdocs', { ...(o || {}), id: id || uid(), by: ME.id, title: o?.title || name || 'Tài liệu OCR', text, at: Date.now() }); toast('Đã lưu vào danh sách tài liệu', 'ok'); go('ocrword'); };
   const start = fs => { fs = fs.filter(f => /\.pdf$/i.test(f.name) || /^image\//.test(f.type) || /\.(png|jpe?g|webp|bmp)$/i.test(f.name)); if (!fs.length) return toast('Chỉ nhận file PDF hoặc ảnh', 'bad');
     const name = fs[0].name.replace(/\.[^.]+$/, '') + (fs.length > 1 ? ` (+${fs.length - 1} file)` : '');
@@ -6020,6 +6092,7 @@ VIEWS.ocrword = async el => {
   el.querySelectorAll('[data-ow]').forEach(b => b.onclick = e => busy(e.currentTarget, async () => {
     const d = docs.find(x => x.id === b.dataset.id); if (!d) return; const k = b.dataset.ow, nm = noAcc(d.title || 'Tai_lieu').replace(/[^\w-]+/g, '_');
     if (k === 'open') return ocrModal({ kind: 'word', text: d.text, name: d.title, useLabel: 'Lưu thay đổi', onUse: save(d.id) });
+    if (k === 'stu') return toStudentModal(d);
     if (k === 'mt') return ocrWord(d.text, 'mathtype', nm);
     if (k === 'eq') return ocrWord(d.text, 'equation', nm);
     if (k === 'tex') return texDownload(d.text, nm);
@@ -6071,6 +6144,7 @@ function deckEditModal(d, done) {
 }
 VIEWS.slideshow = async el => {
   if (!presCan()) { el.innerHTML = emptyBox('lock', 'Chưa có quyền trình chiếu', ''); return; }
+  if (!(await featGate(el, 'pres'))) return;
   const decks = mine(await Store.all('slides'));
   el.innerHTML = `<div class="card"><h3 style="margin-top:0">${ic('play', 20)} Trình chiếu ảnh, PDF và Word để chữa bài trên lớp</h3>
     <p class="small muted" style="margin-top:-4px">Ảnh và mỗi trang PDF thành một trang chiếu; file Word (.docx, công thức MathType / Equation) được chia theo “Câu / Bài” như trình chiếu đề cương – câu trắc nghiệm bấm chọn để xem đúng / sai. Có bút vẽ, bút dạ quang, đồng hồ, phóng to chữ, toàn màn hình.</p>
@@ -6277,6 +6351,7 @@ function dXml(open,close,parts,sep){
 }
 
 function latexToOmmlInner(src){
+  src = String(src).replace(/\\(?:stackrel|overset)\s*(?:\{\s*\\frown\s*\}|\\frown)\s*/g, '\\overparen ').replace(/\\(?:wideparen|overarc|over\s+paren)(?![a-zA-Z])/g, '\\overparen'); // cung → \overparen (nội bộ)
   const toks=tokenizeLatex(src); let pos=0;
   const isClose=x=>x.k==='sym'&&x.v==='}';
   const isRelBreak=t=>{
@@ -6456,6 +6531,7 @@ function latexToOmmlInner(src){
       }
       case 'overline': case 'bar': {const a=arg(); return `<m:bar><m:barPr><m:pos m:val="top"/></m:barPr><m:e>${a}</m:e></m:bar>`;}
       case 'underline': {const a=arg(); return `<m:bar><m:barPr><m:pos m:val="bot"/></m:barPr><m:e>${a}</m:e></m:bar>`;}
+      case 'overparen': {const a=arg(); return `<m:groupChr><m:groupChrPr><m:chr m:val="⏜"/><m:pos m:val="top"/><m:vertJc m:val="bot"/></m:groupChrPr><m:e>${a}</m:e></m:groupChr>`;}
       case 'overbrace': case 'underbrace': {
         const a=arg(); const top=name==='overbrace';
         return `<m:groupChr><m:groupChrPr><m:chr m:val="${top?'⏞':'⏟'}"/><m:pos m:val="${top?'top':'bot'}"/><m:vertJc m:val="${top?'bot':'top'}"/></m:groupChrPr><m:e>${a}</m:e></m:groupChr>`;
@@ -6817,6 +6893,7 @@ function mtIsTall(nodes){
 }
 
 function mtParseLatex(src){
+  src = String(src).replace(/\\(?:stackrel|overset)\s*(?:\{\s*\\frown\s*\}|\\frown)\s*/g, '\\overparen ').replace(/\\(?:wideparen|overarc|over\s+paren)(?![a-zA-Z])/g, '\\overparen'); // cung → \overparen (nội bộ)
   const toks = tokenizeLatex(src); let pos = 0;
   const isCl = x=>x.k==='sym'&&x.v==='}';
   const SPECIAL_CMD_CH = {'{':'{','}':'}','%':'%','$':'$','#':'#','&':'&','_':'_','|':'‖'};
@@ -6954,6 +7031,7 @@ function mtParseLatex(src){
       } else out.push(x); });
       return;
     }
+    if(name==='overparen'){ out.push({t:'over', kind:'arc', body:arg()}); return; }
     if(ACC[name]){
       const a=arg();
       const kindMap={vec:'vec',overrightarrow:'vec',overleftarrow:'vecl',hat:'hat',widehat:'hat',tilde:'tilde',widetilde:'tilde'};
@@ -7060,7 +7138,7 @@ function mtEncode(ast){
       }
       else if(n.t==='over'){
         ensure(size);
-        const m={bar:[13,0],ubar:[12,0],vec:[31,2],vecl:[31,1],hat:[33,0],tilde:[32,0]}[n.kind];
+        const m={bar:[13,0],ubar:[12,0],vec:[31,2],vecl:[31,1],hat:[33,0],tilde:[32,0],arc:[34,0]}[n.kind];
         tmplHead(m[0],m[1]); line(n.body,size); push(0x00);
       }
       else if(n.t==='fence'){
@@ -7294,6 +7372,7 @@ function mtRender(ast, opts){
             const hx=r?x2:x1, dir=r?-1:1; c.moveTo(hx+dir*0.18*s,yy-0.09*s); c.lineTo(hx,yy); c.lineTo(hx+dir*0.18*s,yy+0.09*s);
           }
           else if(n.kind==='hat'){ const m=x+body.w/2, w=Math.min(0.3*s,body.w/2+0.05*s); c.moveTo(m-w,yy+0.08*s); c.lineTo(m,yy-0.08*s); c.lineTo(m+w,yy+0.08*s); }
+          else if(n.kind==='arc'){ const x1=x+0.02*s, x2=x+body.w-0.02*s; c.moveTo(x1,yy+0.07*s); c.quadraticCurveTo((x1+x2)/2,yy-0.16*s,x2,yy+0.07*s); }
           else if(n.kind==='tilde'){ const w=Math.min(0.32*s,body.w/2+0.05*s), m=x+body.w/2; c.moveTo(m-w,yy+0.03*s); c.bezierCurveTo(m-w/2,yy-0.1*s,m-w/4,yy-0.1*s,m,yy); c.bezierCurveTo(m+w/4,yy+0.1*s,m+w/2,yy+0.1*s,m+w,yy-0.03*s); }
           c.stroke(); }};
       }
@@ -7421,7 +7500,7 @@ ${body.trim()}
 `;
 }
 
-return { buildDocxBlob, state: () => MT_STATE, pageToTex, texDocument };
+return { buildDocxBlob, state: () => MT_STATE, pageToTex, texDocument, texToOmml, mtParseLatex };
 })();
 
 /* =====================================================================
@@ -7448,6 +7527,7 @@ const OCR_EXTRA = [
   'Mỗi phương án trắc nghiệm A. B. C. D. viết trên MỘT dòng riêng, bắt đầu bằng chữ cái và dấu chấm. Mỗi ý đúng/sai a) b) c) d) cũng viết trên một dòng riêng.',
   'Nếu chữ cái của phương án (A, B, C, D) hoặc của ý a), b), c), d) được ĐÁNH DẤU là đáp án đúng (tô màu đỏ, gạch chân, khoanh tròn, tô đậm khác biệt), đặt dấu * ngay trước chữ cái đó, ví dụ: *B. 12 hoặc *a) … TUYỆT ĐỐI không tự giải để đoán đáp án; không có dấu hiệu thì không đặt *.',
   'Giữ nguyên các dòng "Đáp án: …", "Lời giải", "Hướng dẫn giải" nếu có trong tài liệu.',
+  'Kí hiệu CUNG (cung BC, cung AmB…) viết đúng dạng $\\stackrel\\frown{BC}$; KHÔNG dùng \\overparen, \\wideparen, \\overset{\\frown} hay \\arc.',
   'MỌI hình đều phải có thẻ [IMAGE: …]: hình học, đồ thị, sơ đồ, và cả ẢNH CHỤP minh hoạ (con vật, chuồng trại, công trình…). Hai hình đặt cạnh nhau = hai thẻ riêng. Hình nằm TRONG một ô của bảng (VD hình vẽ trong hướng dẫn chấm): đặt thẻ [IMAGE: …] ngay trong ô đó, trên cùng dòng của hàng; hình chiếm cả hàng thì đặt vào ô nội dung của hàng đó.',
   'BẢNG: mỗi hàng của bảng viết trên ĐÚNG MỘT dòng bắt đầu và kết thúc bằng dấu |, có dòng |---|---| ngay sau hàng đầu tiên. Không xuống dòng trong ô (cần xuống dòng thì dùng <br>). Ô gộp theo chiều dọc (VD cột "Bài I (2,0đ)" chiếm nhiều hàng): chỉ ghi nội dung ở hàng đầu, các hàng dưới để ô đó TRỐNG nhưng vẫn giữ đủ dấu |. Ô gộp theo chiều ngang: ghi nội dung vào ô đầu, các ô còn lại để trống. Công thức trong ô vẫn bọc $...$; dấu giá trị tuyệt đối dùng \\lvert x\\rvert hoặc |x| nằm TRONG $...$. Hướng dẫn chấm / biểu điểm giữ đủ các cột (Bài | Nội dung | Điểm).'
 ];
@@ -7569,6 +7649,7 @@ const ocrMonth = () => new Date().toISOString().slice(0, 7);
 async function ocrGuard() {
   if (ME.role === 'admin') return { left: -1, pk: { name: 'Quản trị viên' } };
   if (!ocrCan()) { toast('Chỉ quản trị viên hoặc giáo viên được cấp mã mới dùng được OCR', 'bad'); return null; }
+  if (featOk('ocr')) return { left: -1, pk: { name: 'Mật khẩu chức năng do Quản trị viên cấp' } };
   await hsgMe(); const packs = await licPacks('ocr'); const o = ME.ocr; const pk = o && packs.find(k => k.id === o.packId);
   const valid = pk && !(o.until && Date.now() > o.until);
   if (!valid || sessionStorage.getItem('ocr_' + ME.id) !== o.codeHash) {
