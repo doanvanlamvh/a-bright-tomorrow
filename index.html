@@ -428,6 +428,7 @@ tr.duprow td{background:#fffbeb}
 .mimg-act{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}.mimg-act small{font-weight:400;opacity:.8}.mimg-q{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .shcfg{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center}.shcfg label{display:flex;gap:8px;align-items:center;font-weight:600;white-space:nowrap}.shcfg label .inp{width:80px}
 .shbox{border:1.5px solid #a5b4fc;background:#f5f7ff;border-radius:12px;padding:10px 12px;margin:0 0 10px}
+.mdtwrap{overflow-x:auto;margin:8px 0;max-width:100%}.mdt{border-collapse:collapse;min-width:50%;font-size:inherit;background:#fff}.mdt th,.mdt td{border:1px solid #94a3b8;padding:5px 9px;vertical-align:middle;text-align:left}.mdt th{background:#eef2ff;font-weight:700}.mdt td.mdt-g{font-weight:700;text-align:center;background:#f8fafc}.mdt .katex{font-size:1.05em}
 .mbg{position:fixed;inset:0;background:rgba(11,21,64,.45);backdrop-filter:blur(3px);display:grid;place-items:center;z-index:300;padding:20px;animation:fi .15s}
 .modal{background:#fff;border-radius:18px;max-width:640px;width:100%;max-height:92vh;overflow:auto;padding:24px;box-shadow:0 30px 80px -20px rgba(0,0,0,.4)}
 .modal.wide{max-width:980px}
@@ -528,7 +529,7 @@ function splitOpts(line) {
 const isUpperLine = t => { const L = t.replace(/\$[^$]*\$/g, '').replace(/[^A-Za-zÀ-ỹĐđ]/g, ''); if (L.length < 4) return false; const up = [...L].filter(c => c === c.toUpperCase() && c !== c.toLowerCase()).length; return up / L.length > .7; };
 const QLAB = /^(\*?)((?:Câu|Bài|Bài tập|Ví dụ|Câu hỏi|Bài toán|Example|Problem)\s*\d+[a-z]?(?:\s*\([^)]{0,30}\))?\s*[.:)]?)(\s|$)/i;
 function richDoc(text, o = {}) {
-  const lines = bbNorm(String(text || '')).replace(/\r/g, '').split('\n'); const out = []; let opts = [];
+  const lines = tblSplit(bbNorm(String(text || '')).replace(/\r/g, '')).flatMap(x => typeof x === 'string' ? x.split('\n') : [{ tbl: x.t }]); const out = []; let opts = [];
   const flushOpts = () => {
     if (!opts.length) return; const seen = new Set(); const items = opts.filter(x => { const k = x.L; if (seen.has(k)) return true; seen.add(k); return true; });
     items.sort((a, b) => a.L.localeCompare(b.L)); const mx = Math.max(...items.map(x => richLen(x.t)));
@@ -536,6 +537,7 @@ function richDoc(text, o = {}) {
     out.push(`<div class="ropts c${hasImg ? Math.min(cols, 2) : cols}">${items.map(x => `<div class="${x.ok ? 'ok' : ''}"><b class="rl">${x.L}.</b> ${renderMath(x.t)}</div>`).join('')}</div>`); opts = [];
   };
   for (let raw of lines) {
+    if (raw && raw.tbl) { flushOpts(); out.push(mdTableHTML(raw.tbl)); continue; }
     const t = raw.trim();
     if (!t) { flushOpts(); out.push('<div class="rgap"></div>'); continue; }
     // phương án trắc nghiệm
@@ -691,8 +693,53 @@ function bbApply(html) {
   return html.replace(/(\d+)/g, (m, k) => BBT[+k] || '');
 }
 let BBT = [];
+// ---- Bảng Markdown | … | (kết quả OCR, đề cương, hướng dẫn chấm) → bảng HTML; ô trống ở cột đầu = gộp với ô phía trên ----
+const TBL_LINE = /^\s*\|.*\|\s*$/;
+const TBL_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+function tblCells(line) {
+  let t = line.trim(); if (t.startsWith('|')) t = t.slice(1); if (t.endsWith('|') && t[t.length - 2] !== '\\') t = t.slice(0, -1);
+  const cells = []; let cur = '', inM = false;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (ch === '\\' && t[i + 1] === '|' && !inM) { cur += '|'; i++; continue; }
+    if (ch === '$' && t[i - 1] !== '\\') inM = !inM;
+    if (ch === '|' && !inM) { cells.push(cur.trim()); cur = ''; continue; }
+    cur += ch;
+  }
+  cells.push(cur.trim()); return cells;
+}
+function tblCell(c) {
+  c = String(c || '').replace(/\*\*([^*]+)\*\*/g, '[b]$1[/b]').replace(/__([^_]+)__/g, '[b]$1[/b]');
+  return c.split(/<br\s*\/?>/i).map(x => renderMath(x.trim())).join('<br>');
+}
+function mdTableHTML(lines) {
+  let rows = lines.map(l => l.trim()); let head = null; const al = [];
+  const si = rows.findIndex(r => TBL_SEP.test(r));
+  if (si > -1) { tblCells(rows[si]).forEach((c, i) => al[i] = /^:-+:$/.test(c) ? 'center' : /-:$/.test(c) ? 'right' : ''); if (si === 1) head = tblCells(rows[0]); rows = rows.filter((r, i) => i !== si && !(si === 1 && i === 0) && !TBL_SEP.test(r)); }
+  let body = rows.map(tblCells); const nc = Math.max(head ? head.length : 0, ...body.map(r => r.length));
+  if (head && head.every(c => !c)) head = null;
+  body = body.map(r => { while (r.length < nc) r.push(''); return r; });
+  // cột chỉ toàn số / điểm → căn giữa
+  for (let j = 0; j < nc; j++) if (!al[j] && body.length > 1 && body.every(r => !r[j] || /^\$?[\d.,\s]+(đ|điểm)?\$?$/i.test(r[j]))) al[j] = 'center';
+  // gộp dọc ô trống ở cột đầu (kiểu “Bài I (2,0đ)” chiếm nhiều hàng)
+  const span = body.map(() => 1), skip = body.map(() => false);
+  if (nc > 1 && body.length > 1 && body.some(r => !r[0]) && body[0][0]) { let k = 0; for (let i = 1; i < body.length; i++) { if (!body[i][0] && body[i].some(Boolean)) { span[k]++; skip[i] = true; } else k = i; } }
+  const td = (c, j, tag = 'td', extra = '') => `<${tag}${al[j] ? ` style="text-align:${al[j]}"` : ''}${extra}>${tblCell(c)}</${tag}>`;
+  return `<div class="mdtwrap"><table class="mdt">${head ? `<thead><tr>${head.map((c, j) => td(c, j, 'th')).join('')}${'<th></th>'.repeat(Math.max(0, nc - head.length))}</tr></thead>` : ''}<tbody>${body.map((r, i) => `<tr>${r.map((c, j) => j === 0 ? (skip[i] ? '' : td(c, 0, 'td', span[i] > 1 ? ` rowspan="${span[i]}" class="mdt-g"` : '')) : td(c, j)).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+// Tách văn bản thành các đoạn thường / bảng (≥ 2 dòng liền nhau dạng | … |)
+function tblSplit(text) {
+  const L = String(text).split('\n'); const seg = []; let i = 0;
+  while (i < L.length) {
+    if (TBL_LINE.test(L[i])) { let j = i; while (j < L.length && (TBL_LINE.test(L[j]) || (TBL_SEP.test(L[j]) && L[j].includes('|')))) j++; if (j - i >= 2) { seg.push({ t: L.slice(i, j) }); i = j; continue; } }
+    const last = seg[seg.length - 1]; if (last && typeof last === 'string') seg[seg.length - 1] = last + '\n' + L[i]; else seg.push(L[i]); i++;
+  }
+  return seg;
+}
+const hasTbl = t => /(^|\n)\s*\|.*\|\s*\n\s*\|/.test(String(t || ''));
 function renderMath(text) {
   if (text == null || text === '') return '';
+  if (hasTbl(text)) return tblSplit(String(text)).map(x => typeof x === 'string' ? renderMath(x) : mdTableHTML(x.t)).join('');
   if (/\[\/?(?:b|i|u|hl|center|right|color)[\]=]/.test(text)) { const tags = []; const t2 = String(text).replace(BB_RX, (m, cl, tg, val) => { let h; if (cl) h = BB_CLOSE[tg]; else if (tg === 'color') { const c = BB_COL[String(val || 'red').toLowerCase()] || (/^#[0-9a-f]{3,6}$/i.test(val || '') ? val : '#dc2626'); h = `<span style="color:${c}">`; } else h = BB_OPEN[tg]; tags.push(h); return '' + (tags.length - 1) + ''; }); const saved = BBT; BBT = tags; const r = bbApply(renderMath(t2)); BBT = saved; return r; }
   let s = String(text).replace(/\\\[([\s\S]*?)\\\]/g, (m, a) => '$$' + a + '$$').replace(/\\\(([\s\S]*?)\\\)/g, (m, a) => '$' + a + '$');
   const out = []; let buf = '', i = 0;
@@ -7204,7 +7251,8 @@ QUY TẮC CỰC KỲ QUAN TRỌNG:
 const OCR_EXTRA = [
   'Mỗi phương án trắc nghiệm A. B. C. D. viết trên MỘT dòng riêng, bắt đầu bằng chữ cái và dấu chấm. Mỗi ý đúng/sai a) b) c) d) cũng viết trên một dòng riêng.',
   'Nếu chữ cái của phương án (A, B, C, D) hoặc của ý a), b), c), d) được ĐÁNH DẤU là đáp án đúng (tô màu đỏ, gạch chân, khoanh tròn, tô đậm khác biệt), đặt dấu * ngay trước chữ cái đó, ví dụ: *B. 12 hoặc *a) … TUYỆT ĐỐI không tự giải để đoán đáp án; không có dấu hiệu thì không đặt *.',
-  'Giữ nguyên các dòng "Đáp án: …", "Lời giải", "Hướng dẫn giải" nếu có trong tài liệu.'
+  'Giữ nguyên các dòng "Đáp án: …", "Lời giải", "Hướng dẫn giải" nếu có trong tài liệu.',
+  'BẢNG: mỗi hàng của bảng viết trên ĐÚNG MỘT dòng bắt đầu và kết thúc bằng dấu |, có dòng |---|---| ngay sau hàng đầu tiên. Không xuống dòng trong ô (cần xuống dòng thì dùng <br>). Ô gộp theo chiều dọc (VD cột "Bài I (2,0đ)" chiếm nhiều hàng): chỉ ghi nội dung ở hàng đầu, các hàng dưới để ô đó TRỐNG nhưng vẫn giữ đủ dấu |. Ô gộp theo chiều ngang: ghi nội dung vào ô đầu, các ô còn lại để trống. Công thức trong ô vẫn bọc $...$; dấu giá trị tuyệt đối dùng \\lvert x\\rvert hoặc |x| nằm TRONG $...$. Hướng dẫn chấm / biểu điểm giữ đủ các cột (Bài | Nội dung | Điểm).'
 ];
 const OCR_DETECT = 'Phát hiện tất cả HÌNH VẼ trong trang này: hình hình học, đồ thị hàm số, sơ đồ, hình minh họa và cả ảnh chụp (đồ vật, công trình, cảnh vật). KHÔNG tính văn bản, công thức hay bảng số liệu. Mỗi hình có một khung bao sát toàn bộ hình, gồm cả trục tọa độ, nhãn điểm (A, B, C...), số trên trục và chú thích nằm sát hình. Trả về JSON thuần: [{"box_2d":[ymin,xmin,ymax,xmax],"label":"..."}] với tọa độ là số nguyên 0 đến 1000 (gốc ở góc trên bên trái), sắp xếp từ trên xuống dưới rồi trái sang phải. Nếu không có hình, trả về [].';
 const OCRK = (() => {
