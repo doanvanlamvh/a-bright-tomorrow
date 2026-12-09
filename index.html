@@ -1848,7 +1848,7 @@ function splitExams(blocks) {
     const first = b.t === 'p' ? b.text : b.rows.flat().join('\n');
     const na = noAcc(first).toUpperCase();
     if (/MA\s*DE\s*[:.]?\s*\d+/.test(na) && (hasQ() || cur.key.length)) nw();
-    else if (/^\s*PHAN\s+(I|1)\b[ .:]/.test(na) && (mode !== 'exam' || cur.key.length)) nw();
+    else if (/^\s*PHAN\s+(I|1)\b[ .:]/.test(na) && mode !== 'key' && (mode !== 'exam' || cur.key.length)) nw(); // trong phần đáp án thì “PHẦN I” là của bảng đáp án
     const md = na.match(/MA\s*DE\s*[:.]?\s*(\d+)/); if (md && !cur.meta.code) cur.meta.code = md[1];
     if (mode === 'exam') {
       const g = na.match(/MON\s*[:.]?\s*TOAN\s*(\d)/) || na.match(/TOAN\s*([6-9])\b/); if (g && !cur.meta.grade) cur.meta.grade = +g[1];
@@ -2050,7 +2050,7 @@ async function importDocx(arrayBuffer, saveImage) {
   const exams = splitExams(blocks).map(ex => {
     const qs = parseQuestions(ex.lines.join('\n'));
     let keyed = applyKey(ex, qs);
-    try { const T = keyTablesFromBlocks(ex.keyBlocks); const st = applyKeyFacts(keyFacts(T), qs, T.notes); keyed = Math.max(keyed || 0, st.total); } catch (e) { console.warn(e); }
+    try { const T = keyTablesFromBlocks(ex.keyBlocks); const st = applyKeyFacts(keyFacts(T), qs, T.notes); const ns = applyHdc(T, qs); keyed = Math.max(keyed || 0, st.total) + ns; ex.nSol = ns; } catch (e) { console.warn(e); }
     const sc = partScoring(ex.lines);
     let n = 0; const text = groupByType(qs).map(p => p.list.map(q => qToText(q, ++n)).join('\n')).join('\n');
     return { ...ex.meta, questions: qs, keyed, scoring: sc, text };
@@ -2169,7 +2169,35 @@ function applyKeyFacts(facts, qs, notes = []) {
   for (const nt of notes) { const q = pick(nt.part || 'sa', nt.n); if (!q || q.type !== 'sa') continue; const alts = [...nt.text.matchAll(/\$([^$]+)\$/g)].map(m => kVal('$' + m[1] + '$')).filter(Boolean); if (alts.length) q.answer = [...new Set([...(String(q.answer || '').split('|').filter(Boolean)), ...alts.flatMap(a => a.split('|'))])].join('|'); }
   st.total = st.mc + st.tf + st.sa; return st;
 }
-function applyKeyText(text, qs) { const T = keyTablesFromText(text); return applyKeyFacts(keyFacts(T), qs, T.notes); }
+// Hướng dẫn chấm dạng bảng: | Bài | Nội dung | Điểm | với hàng "1a", "1b", "Bài 2", "Câu 13"… (ô nhãn trống = nối tiếp hàng trên)
+// → gắn thành LỜI GIẢI cho câu tự luận / câu tương ứng
+function applyHdc(tables, qs) {
+  let nSet = 0; const sol = new Map();
+  for (const T of tables) {
+    const rows = (T.rows || []).map(r => r.map(c => String(c ?? '').trim())); if (rows.length < 2) continue;
+    let hi = rows.findIndex(r => r.some(c => /^(noi dung|loi giai|huong dan( giai| cham)?|giai thich|dap an chi tiet|cach giai)$/.test(kNa(c)))); if (hi < 0) continue;
+    const H = rows[hi].map(kNa); const ci = H.findIndex(c => /^(noi dung|loi giai|huong dan|giai thich|dap an chi tiet|cach giai)/.test(c)); const pi = H.findIndex(c => /^(diem|thang diem)/.test(c));
+    const kind = /^bai/.test(H[0]) ? 'es' : /^cau/.test(H[0]) ? 'any' : 'es';
+    let cn = null, csub = null;
+    for (const r of rows.slice(hi + 1)) {
+      const lab = kNa(r[0] || ''); const m = lab.match(/^(?:bai|cau)?\s*(\d{1,3})\s*[.:]?\s*(?:\(?([a-h])\)?)?\s*[.:]?$/);
+      if (m) { cn = +m[1]; csub = m[2] || null; } else if (lab && ci !== 0) { const m2 = lab.match(/^\(?([a-h])\)?$/); if (m2 && cn != null) csub = m2[1]; else if (!/^(tong|cong)/.test(lab)) continue; }
+      if (cn == null) continue;
+      const txt = (r[ci] || '').trim(); if (!txt) continue; const pt = pi >= 0 ? (r[pi] || '').trim() : '';
+      const L = sol.get(cn) || sol.set(cn, { kind, parts: [] }).get(cn);
+      const last = L.parts[L.parts.length - 1];
+      if (last && last.sub === csub) last.lines.push({ txt, pt }); else L.parts.push({ sub: csub, lines: [{ txt, pt }] });
+    }
+  }
+  const esL = qs.filter(q => q.type === 'es');
+  for (const [n, L] of sol) {
+    const q = (L.kind === 'es' ? (esL.find(x => x.num === n) || esL[n - 1]) : null) || qs.filter(x => x.num === n).pop(); if (!q) continue;
+    const body = L.parts.map(p => p.lines.map((l, i) => `${i === 0 && p.sub ? p.sub + ') ' : ''}${l.txt}${l.pt && /^[\d,.]+\s*(đ|điểm)?$/i.test(l.pt) ? ` [color=gray](${l.pt.replace(/\s*(đ|điểm)$/i, '')}đ)[/color]` : ''}`).join('\n')).join('\n');
+    if (body.trim()) { q.explain = q.explain ? q.explain + '\n' + body : body; nSet++; }
+  }
+  return nSet;
+}
+function applyKeyText(text, qs) { const T = keyTablesFromText(text); const st = applyKeyFacts(keyFacts(T), qs, T.notes); st.sol = applyHdc(T, qs); st.total += st.sol; return st; }
 // Tách phần "BẢNG ĐÁP ÁN" ở cuối đề (dạng chữ) ra khỏi đề và áp dụng
 function splitKeySection(text) {
   const lines = String(text || '').split('\n'); let seenQ = false;
@@ -2195,12 +2223,12 @@ async function keyModal(getText, setText) {
   const ta = m.querySelector('#kTx'); let BLOCKS = null;
   const run = () => {
     const qs = parseQuestions(getText()); if (!qs.length) { m.querySelector('#kPv').innerHTML = '<div class="warnbox">Đề chưa có câu hỏi nào để gán đáp án.</div>'; return null; }
-    const T = BLOCKS ? keyTablesFromBlocks(BLOCKS) : keyTablesFromText(ta.value); const st = applyKeyFacts(keyFacts(T), qs, T.notes);
+    const T = BLOCKS ? keyTablesFromBlocks(BLOCKS) : keyTablesFromText(ta.value); const st = applyKeyFacts(keyFacts(T), qs, T.notes); st.sol = applyHdc(T, qs); st.total += st.sol;
     const cnt = t => qs.filter(q => q.type === t).length;
     const mcK = qs.filter(q => q.type === 'mc').map((q, i) => `${i + 1}${q.answer != null ? 'ABCD'[q.answer] : '?'}`).join(' ');
     const tfK = qs.filter(q => q.type === 'tf').map((q, i) => `${i + 1}:${q.statements.map(s => s.ans == null ? '?' : s.ans ? 'Đ' : 'S').join('')}`).join(' · ');
     const saK = qs.filter(q => q.type === 'sa').map((q, i) => `${i + 1}: ${q.answer || '?'}`).join(' · ');
-    m.querySelector('#kPv').innerHTML = st.total ? `<div class="card" style="padding:10px 12px;background:#f0fdf4"><b>Nhận được ${st.total} đáp án</b>${cnt('mc') ? `<div>Phần I (${st.mc}/${cnt('mc')}): <span class="mono">${esc(mcK)}</span></div>` : ''}${cnt('tf') ? `<div>Phần II (${st.tf}/${cnt('tf')}): <span class="mono">${esc(tfK)}</span></div>` : ''}${cnt('sa') ? `<div>Phần III (${st.sa}/${cnt('sa')}): <span class="mono">${esc(saK)}</span></div>` : ''}${st.miss.length ? `<div class="muted">Không khớp câu nào trong đề: ${esc(st.miss.slice(0, 8).join(', '))}</div>` : ''}</div>` : (ta.value.trim() || BLOCKS ? '<div class="warnbox">Chưa đọc được đáp án nào – kiểm tra lại bảng.</div>' : '');
+    m.querySelector('#kPv').innerHTML = st.total ? `<div class="card" style="padding:10px 12px;background:#f0fdf4"><b>Nhận được ${st.total} đáp án</b>${cnt('mc') ? `<div>Phần I (${st.mc}/${cnt('mc')}): <span class="mono">${esc(mcK)}</span></div>` : ''}${cnt('tf') ? `<div>Phần II (${st.tf}/${cnt('tf')}): <span class="mono">${esc(tfK)}</span></div>` : ''}${cnt('sa') ? `<div>Phần III (${st.sa}/${cnt('sa')}): <span class="mono">${esc(saK)}</span></div>` : ''}${st.sol ? `<div>Lời giải / hướng dẫn chấm: <b>${st.sol}</b> bài (${esc(qs.filter(q => q.explain).map(q => (q.type === 'es' ? 'Bài ' : 'Câu ') + q.num).join(', '))})</div>` : ''}${st.miss.length ? `<div class="muted">Không khớp câu nào trong đề: ${esc(st.miss.slice(0, 8).join(', '))}</div>` : ''}</div>` : (ta.value.trim() || BLOCKS ? '<div class="warnbox">Chưa đọc được đáp án nào – kiểm tra lại bảng.</div>' : '');
     m.querySelector('#kOk').disabled = !st.total; return { qs, st };
   };
   ta.addEventListener('input', debounce(() => { BLOCKS = null; run(); }, 250));
@@ -2225,7 +2253,7 @@ function chooseDocxExam(r, opt = {}) {
     const m = modal(`<h3>${ic('file', 20)} Kết quả đọc file Word</h3>
       <div class="row small" style="margin-bottom:12px"><span class="pill ok">${st.eq - st.eqFail}/${st.eq} công thức MathType → LaTeX</span>${st.omml ? `<span class="pill ok">${st.omml} công thức Equation (Word)</span>` : ''}${st.img ? `<span class="pill pri">${st.img} hình ảnh</span>` : ''}${st.imgSkip ? `<span class="pill warn">${st.imgSkip} ảnh WMF/EMF chưa hiển thị</span>` : ''}${st.eqFail ? `<span class="pill bad">${st.eqFail} công thức chưa đọc được</span>` : ''}</div>
       ${r.exams.length ? `<p class="small muted" style="margin-top:0">Tìm thấy <b>${r.exams.length}</b> đề${r.exams.length > 1 ? ' (nhiều mã đề)' : ''}. Đáp án trong bảng "ĐÁP ÁN / HƯỚNG DẪN CHẤM" đã được ghép tự động.</p>
-      ${r.exams.map((e, i) => { const w = e.questions.filter(q => qWarnings(q).length).length; return `<div class="trow"><div class="ti">${ic('clipboard', 22)}</div><div class="tx"><b>${esc(e.title || 'Đề')}${e.code ? ' – Mã đề ' + esc(e.code) : ''}</b><small>${e.grade ? 'Toán ' + e.grade + ' · ' : ''}${e.duration ? e.duration + ' phút · ' : ''}${e.questions.length} câu (${cnt(e).map(([t, n]) => TYPE_SHORT[t] + ' ' + n).join(', ')})${w ? ` · <span style="color:var(--bad)">${w} câu cần kiểm tra</span>` : ' · đủ đáp án'}</small></div>
+      ${r.exams.map((e, i) => { const w = e.questions.filter(q => qWarnings(q).length).length; return `<div class="trow"><div class="ti">${ic('clipboard', 22)}</div><div class="tx"><b>${esc(e.title || 'Đề')}${e.code ? ' – Mã đề ' + esc(e.code) : ''}</b><small>${e.grade ? 'Toán ' + e.grade + ' · ' : ''}${e.duration ? e.duration + ' phút · ' : ''}${e.questions.length} câu (${cnt(e).map(([t, n]) => TYPE_SHORT[t] + ' ' + n).join(', ')})${w ? ` · <span style="color:var(--bad)">${w} câu cần kiểm tra</span>` : ' · đủ đáp án'}${e.questions.filter(q => q.explain).length ? ` · <span style="color:var(--ok)">có lời giải ${e.questions.filter(q => q.explain).length} câu</span>` : ''}</small></div>
         <div class="row">${opt.hasContent ? `<button class="btn sm" data-pick="${i}" data-mode="append">Thêm vào cuối</button>` : ''}<button class="btn sm pri" data-pick="${i}" data-mode="replace">${opt.bank ? 'Chọn đề này' : opt.hasContent ? 'Thay nội dung' : 'Dùng đề này'}</button></div></div>`; }).join('')}
       ${opt.bank && r.exams.length > 1 ? `<button class="btn" data-pick="all" data-mode="replace">Lấy tất cả ${r.exams.length} mã đề</button>` : ''}`
       : `<div class="warnbox">Không nhận ra câu hỏi theo mẫu "Câu 1. …". Nội dung đã chuyển (kèm công thức LaTeX) sẽ được đưa vào để thầy cô chỉnh sửa.</div><div class="mact"><button class="btn pri" data-raw>Đưa nội dung vào</button></div>`}
