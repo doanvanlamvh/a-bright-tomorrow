@@ -422,6 +422,10 @@ tr.duprow td{background:#fffbeb}
 .montabs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px;padding:8px 10px;background:linear-gradient(90deg,#eef2ff,#f0fdfa);border:1px solid #c7d2fe;border-radius:14px}.montabs .mt-l{font-weight:800;color:#3730a3;display:inline-flex;gap:4px;align-items:center;margin-right:4px}
 .montabs button{border:1.5px solid #c7d2fe;background:#fff;color:#3730a3;border-radius:999px;padding:5px 12px;font:inherit;font-weight:700;font-size:14px;cursor:pointer;display:inline-flex;gap:5px;align-items:center}.montabs button.has{border-color:#818cf8}.montabs button.now{box-shadow:0 0 0 2px #fbbf24}.montabs button.on{background:#4338ca;color:#fff;border-color:#4338ca}.montabs .cnt{background:#e0e7ff;color:#3730a3;border-radius:999px;padding:0 6px;font-size:11.5px}.montabs button.on .cnt{background:#fff}
 .pill.monp{background:#eef2ff;color:#4338ca;font-weight:700}
+.mimg-drop{display:flex;gap:12px;align-items:center;border:2px dashed #a5b4fc;background:#f5f7ff;border-radius:14px;padding:14px 16px;color:#3730a3}.mimg-drop.on{background:#e0e7ff;border-color:#4338ca}.mimg-drop .lnk{color:#4338ca;text-decoration:underline;cursor:pointer;font-weight:700}
+.mimg-list{display:flex;flex-wrap:wrap;gap:10px;max-height:46vh;overflow:auto;padding:4px}.mimg-it{position:relative;width:150px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:6px 6px 4px;cursor:grab}.mimg-it img,.mimg-ph{width:100%;height:170px;object-fit:contain;background:#f8fafc;border-radius:6px;display:flex;align-items:center;justify-content:center}
+.mimg-it .no{position:absolute;top:2px;left:2px;background:#4338ca;color:#fff;font-weight:800;font-size:12px;border-radius:999px;min-width:22px;text-align:center;padding:1px 6px}.mimg-it .ctl{display:flex;gap:3px;justify-content:center;margin-top:4px}.mimg-it .ctl button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:1px 7px;cursor:pointer;font-size:13px}.mimg-it .ctl button:disabled{opacity:.35;cursor:default}.mimg-it .ctl .del{color:#dc2626}.mimg-it .nm{display:block;font-size:11px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.mimg-act{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}.mimg-act small{font-weight:400;opacity:.8}.mimg-q{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .mbg{position:fixed;inset:0;background:rgba(11,21,64,.45);backdrop-filter:blur(3px);display:grid;place-items:center;z-index:300;padding:20px;animation:fi .15s}
 .modal{background:#fff;border-radius:18px;max-width:640px;width:100%;max-height:92vh;overflow:auto;padding:24px;box-shadow:0 30px 80px -20px rgba(0,0,0,.4)}
 .modal.wide{max-width:980px}
@@ -740,6 +744,76 @@ async function fileToImageId(file, max = 1100) {
   const data = c.toDataURL('image/jpeg', 0.85); const id = uid();
   await Store.put('images', { id, data }); IMG_CACHE[id] = data; return id;
 }
+
+// ---- Đưa nhiều ảnh cùng lúc (đề / đề cương): chọn, kéo thả, dán; sắp xếp, xoay, xoá ----
+async function imgToId(src, max = 1600, rot = 0) {
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Không đọc được ảnh')); i.src = src; });
+  const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)); const w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+  const c = document.createElement('canvas'); const r = ((rot % 360) + 360) % 360; c.width = r % 180 ? h : w; c.height = r % 180 ? w : h;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.translate(c.width / 2, c.height / 2); g.rotate(r * Math.PI / 180); g.drawImage(img, -w / 2, -h / 2, w, h);
+  let q = .85, d = c.toDataURL('image/jpeg', q); while (d.length > 700000 && q > .4) { q -= .1; d = c.toDataURL('image/jpeg', q); }
+  const id = uid(); await Store.put('images', { id, data: d, by: ME?.id || '', at: Date.now() }); IMG_CACHE[id] = d; return id;
+}
+const fileDataURL = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('Không đọc được ' + f.name)); r.readAsDataURL(f); });
+/* opt: { title, ids (ảnh có sẵn), kind: 'exam'|'outline', onInsert(ids, mode, extra), onPages(ids), onOcr(ids) } */
+function multiImgModal(opt = {}) {
+  let L = [...(opt.ids || [])]; const kind = opt.kind || 'exam';
+  const m = modal(`<h3>${ic('image', 20)} ${esc(opt.title || 'Đưa nhiều ảnh')}</h3>
+    <div class="mimg-drop" id="miD">${ic('upload', 22)}<div><b>Kéo thả nhiều ảnh vào đây</b>, <label class="lnk">bấm để chọn ảnh<input type="file" id="miF" class="hide" accept="image/*" multiple></label> hoặc dán (Ctrl+V)<div class="small muted">Chọn được nhiều ảnh một lúc (ảnh chụp trang đề, hình vẽ…). Ảnh tự thu nhỏ cho nhẹ; chụp điện thoại để dọc trang cho rõ.</div></div></div>
+    <div class="row small" style="margin:8px 0 4px"><b id="miN"></b><span class="muted">– kéo thả ảnh hoặc dùng ◀ ▶ để đổi thứ tự; ⟳ xoay; ✕ bỏ</span><span class="sp"></span><button class="btn sm ghost" id="miSort" title="Xếp theo tên file (VD: trang1, trang2…)">Xếp theo tên</button><button class="btn sm ghost danger" id="miClr">Bỏ tất cả</button></div>
+    <div class="mimg-list" id="miL"></div>
+    <div class="mimg-act">
+      ${kind === 'outline' ? `<button class="btn pri" id="miPg">${ic('book', 16)} Thêm làm trang đề cương <small>(giữ nguyên trình bày)</small></button>` : ''}
+      <button class="btn ${kind === 'outline' ? '' : 'pri'}" id="miIns">${ic('image', 16)} Chèn ảnh vào nội dung <small>(tại vị trí con trỏ)</small></button>
+      ${kind === 'exam' ? `<div class="mimg-q"><button class="btn" id="miQ">${ic('layers', 16)} Mỗi ảnh thành 1 câu</button><select class="inp" id="miQt" style="width:auto"><option value="tn">Trắc nghiệm A–D</option><option value="tl">Tự luận</option></select><span class="small muted">rồi bấm “Bảng đáp án” để gán đáp án</span></div>` : ''}
+      ${opt.onOcr && ocrCan() ? `<button class="btn acc" id="miO">${ic('wand', 16)} OCR các ảnh → chữ & công thức</button>` : ''}
+    </div>
+    <div class="mact"><button class="btn" data-close>Đóng</button></div>`, { wide: true });
+  const list = m.querySelector('#miL');
+  const draw = () => {
+    m.querySelector('#miN').textContent = L.length ? `${L.length} ảnh` : 'Chưa có ảnh';
+    list.innerHTML = L.map((x, i) => `<div class="mimg-it" draggable="true" data-i="${i}">${x.busy ? `<div class="mimg-ph"><span class="spin"></span></div>` : `<img data-img="${x.id || x}" alt="">`}<span class="no">${i + 1}</span><div class="ctl"><button type="button" data-mv="-1" title="Lên trước" ${i ? '' : 'disabled'}>◀</button><button type="button" data-rot title="Xoay 90°">⟳</button><button type="button" data-mv="1" title="Ra sau" ${i < L.length - 1 ? '' : 'disabled'}>▶</button><button type="button" data-del title="Bỏ ảnh này" class="del">✕</button></div>${x.name ? `<span class="nm" title="${esc(x.name)}">${esc(x.name)}</span>` : ''}</div>`).join('');
+    m.querySelectorAll('.mimg-act button').forEach(b => b.disabled = !L.length || L.some(x => x.busy));
+  };
+  const idOf = x => x.id || x, ids = () => L.map(idOf);
+  const add = async fs => {
+    fs = [...fs].filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|bmp|gif|heic)$/i.test(f.name)); if (!fs.length) return toast('Chỉ nhận file ảnh (PNG, JPG…)', 'bad');
+    const items = fs.map(f => ({ busy: true, name: f.name, f })); L.push(...items); draw();
+    for (const it of items) { try { it.id = await imgToId(await fileDataURL(it.f)); } catch (e) { toast((e.message || 'Lỗi ảnh') + ' – ' + it.f.name, 'bad'); L = L.filter(x => x !== it); } it.busy = false; delete it.f; draw(); }
+    toast(`Đã thêm ${items.length} ảnh`, 'ok');
+  };
+  m.querySelector('#miF').onchange = e => { add(e.target.files); e.target.value = ''; };
+  const dz = m.querySelector('#miD');
+  dz.addEventListener('dragover', e => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); dz.classList.add('on'); } });
+  dz.addEventListener('dragleave', () => dz.classList.remove('on'));
+  dz.addEventListener('drop', e => { if (!e.dataTransfer?.files?.length) return; e.preventDefault(); dz.classList.remove('on'); add(e.dataTransfer.files); });
+  m.addEventListener('paste', e => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); add(fs.map((f, i) => new File([f], f.name && f.name !== 'image.png' ? f.name : `anh-dan-${Date.now() % 1e5}-${i + 1}.png`, { type: f.type }))); } });
+  let DRAG = -1;
+  list.addEventListener('dragstart', e => { const it = e.target.closest('.mimg-it'); if (it) { DRAG = +it.dataset.i; e.dataTransfer.effectAllowed = 'move'; } });
+  list.addEventListener('dragover', e => { if (DRAG >= 0) e.preventDefault(); });
+  list.addEventListener('drop', e => { if (DRAG < 0) return; e.preventDefault(); const it = e.target.closest('.mimg-it'); const to = it ? +it.dataset.i : L.length - 1; const [x] = L.splice(DRAG, 1); L.splice(to, 0, x); DRAG = -1; draw(); });
+  list.addEventListener('click', async e => {
+    const it = e.target.closest('.mimg-it'); if (!it) return; const i = +it.dataset.i;
+    const mv = e.target.closest('[data-mv]'); if (mv) { const j = i + +mv.dataset.mv; if (j < 0 || j >= L.length) return; [L[i], L[j]] = [L[j], L[i]]; return draw(); }
+    if (e.target.closest('[data-del]')) { L.splice(i, 1); return draw(); }
+    if (e.target.closest('[data-rot]')) { const x = L[i]; if (x.busy) return; const src = await imgDataURL(idOf(x)); if (!src) return; const nx = { busy: true, name: x.name }; L[i] = nx; draw(); try { nx.id = await imgToId(src, 1600, 90); } catch (er) { L[i] = x; } nx.busy = false; draw(); }
+  });
+  m.querySelector('#miSort').onclick = () => { L.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'vi', { numeric: true })); draw(); };
+  m.querySelector('#miClr').onclick = () => { L = []; draw(); };
+  const fin = (fn, ...a) => { if (!L.length) return toast('Chưa có ảnh nào', 'bad'); m.remove(); fn(ids(), ...a); };
+  m.querySelector('#miPg')?.addEventListener('click', () => fin(opt.onPages));
+  m.querySelector('#miIns').onclick = () => fin(opt.onInsert, 'insert');
+  m.querySelector('#miQ')?.addEventListener('click', () => fin(opt.onInsert, 'questions', m.querySelector('#miQt').value));
+  m.querySelector('#miO')?.addEventListener('click', () => fin(opt.onOcr));
+  if (opt.files?.length) add(opt.files);
+  draw(); return m;
+}
+// Văn bản chèn vào ô soạn thảo từ danh sách ảnh
+function imgsToText(ids, mode, qt, start = 1) {
+  if (mode !== 'questions') return '\n' + ids.map(id => `![hình](img:${id})`).join('\n\n') + '\n';
+  return '\n' + ids.map((id, k) => qt === 'tl' ? `Câu ${start + k}. [TL] (1 điểm)\n![Câu ${start + k}](img:${id})\n` : `Câu ${start + k}. [TN]\n![Câu ${start + k}](img:${id})\nA. A\nB. B\nC. C\nD. D\n`).join('\n');
+}
+const nextQNo = t => { const a = [...String(t || '').matchAll(/^\s*Câu\s+(\d+)\s*[.:]/gmi)].map(x => +x[1]); return a.length ? Math.max(...a) + 1 : 1; };
 
 // Chuẩn hoá ký hiệu Unicode (√, ≤, ², π, °…) ngoài $…$ thành LaTeX
 function autoLatex(text) {
@@ -3419,11 +3493,11 @@ const TEMPLATES = {
 };
 function attachEditor(ta, onChange) {
   const tb = ta.previousElementSibling;
-  tb.innerHTML = TOOLBAR.map(([l, s], i) => `<button type="button" data-tb="${i}" title="${esc(s.replace('¦', ''))}">${katexHtml(l, false)}</button>`).join('') + `<button type="button" data-img title="Chèn ảnh / hình vẽ">${ic('image', 16)}</button><input type="file" accept="image/*" class="hide" data-imgf>`;
+  tb.innerHTML = TOOLBAR.map(([l, s], i) => `<button type="button" data-tb="${i}" title="${esc(s.replace('¦', ''))}">${katexHtml(l, false)}</button>`).join('') + `<button type="button" data-img title="Chèn ảnh / hình vẽ">${ic('image', 16)}</button><input type="file" accept="image/*" class="hide" data-imgf multiple>`;
   tb.insertAdjacentHTML('afterbegin', `<span class="tbf">${FMT_BTNS.map(([k, l, t]) => `<button type="button" data-fm="${k}" title="${t}">${l}</button>`).join('')}</span>`);
   tb.onclick = e => { const f = e.target.closest('[data-fm]'); if (f) return fmtWrap(ta, f.dataset.fm); const b = e.target.closest('[data-tb]'); if (b) insertTex(ta, TOOLBAR[+b.dataset.tb][1]); if (e.target.closest('[data-img]')) tb.querySelector('[data-imgf]').click(); };
-  tb.querySelector('[data-imgf]').onchange = async e => { const f = e.target.files[0]; if (!f) return; const id = await fileToImageId(f); insertText(ta, `\n![hình](img:${id})\n`); e.target.value = ''; };
-  ta.addEventListener('paste', async e => { const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/')); if (!it) return; e.preventDefault(); const id = await fileToImageId(it.getAsFile()); insertText(ta, `\n![hình](img:${id})\n`); toast('Đã chèn ảnh', 'ok'); });
+  tb.querySelector('[data-imgf]').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return; const ids = []; for (const f of fs) { try { ids.push(await fileToImageId(f)); } catch (er) { toast('Không đọc được ảnh ' + f.name, 'bad'); } } if (ids.length) { insertText(ta, imgsToText(ids, 'insert')); if (ids.length > 1) toast(`Đã chèn ${ids.length} ảnh`, 'ok'); } };
+  ta.addEventListener('paste', async e => { const its = [...(e.clipboardData?.items || [])].filter(i => i.type.startsWith('image/')); if (!its.length) return; e.preventDefault(); const ids = []; for (const it of its) ids.push(await fileToImageId(it.getAsFile())); insertText(ta, imgsToText(ids, 'insert')); toast(ids.length > 1 ? `Đã chèn ${ids.length} ảnh` : 'Đã chèn ảnh', 'ok'); });
   ta.addEventListener('keydown', e => { if (e.key === 'Tab') { e.preventDefault(); insertText(ta, '  '); return; }
     if ((e.ctrlKey || e.metaKey) && !e.altKey) { const k = { b: 'b', i: 'i', u: 'u', e: 'center' }[e.key.toLowerCase()]; if (k && !e.shiftKey) { e.preventDefault(); fmtWrap(ta, k); } } });
   ta.addEventListener('input', debounce(onChange, 300));
@@ -4302,7 +4376,7 @@ async function mxUploadExam(g, cat, prov, done, fmt0, mon0) {
   const classes = await myClasses(); let NAME = '';
   const m = modal(`<h3>${ic('upload', 20)} Đưa đề Word / PDF · ${esc(MXCAT_NAME[cat])} – Toán ${g}${prov ? ' – ' + esc(prov) : ''}</h3>
     <div class="row"><div class="fld" style="flex:2;min-width:240px"><label>Tên đề</label><input id="uTi" class="inp" placeholder="VD: Đề ${esc(MXCAT_NAME[cat].toLowerCase())} Toán ${g} – năm học 2025–2026"></div><div class="fld" style="max-width:150px"><label>Thời gian (phút)</label><input id="uTm" class="inp" type="number" min="0" value="${MXCAT_TIME[cat]}"></div>
-    <div class="fld"><label>File đề (Word .docx hoặc PDF)</label><input type="file" id="uF" class="inp" accept=".docx,.pdf,.txt" multiple title="Chọn 1 file đề, hoặc 2 file: file đề + file đáp án / hướng dẫn chấm (tên có chữ “đáp án” / “HDC”)"></div>${ocrCan() ? `<button class="btn acc" id="uOcr" style="align-self:flex-end">${ic('image', 15)} OCR PDF / ảnh</button>` : ''}<button class="btn" id="uKey" style="align-self:flex-end" title="Gán đáp án đúng từ bảng đáp án (dán, file Word hoặc ảnh)">${ic('check', 15)} Bảng đáp án</button><button class="btn" id="uTex" style="align-self:flex-end" title="Tải nội dung ô soạn thảo thành file LaTeX (.tex / .zip kèm hình) – không tốn lượt AI">${ic('download', 15)} Tải LaTeX</button></div>
+    <div class="fld"><label>File đề (Word .docx hoặc PDF)</label><input type="file" id="uF" class="inp" accept=".docx,.pdf,.txt" multiple title="Chọn 1 file đề, hoặc 2 file: file đề + file đáp án / hướng dẫn chấm (tên có chữ “đáp án” / “HDC”)"></div><button class="btn" id="uImgs" style="align-self:flex-end" title="Đưa nhiều ảnh cùng lúc: chèn vào đề, mỗi ảnh thành 1 câu, hoặc OCR">${ic('image', 15)} Nhiều ảnh</button>${ocrCan() ? `<button class="btn acc" id="uOcr" style="align-self:flex-end">${ic('image', 15)} OCR PDF / ảnh</button>` : ''}<button class="btn" id="uKey" style="align-self:flex-end" title="Gán đáp án đúng từ bảng đáp án (dán, file Word hoặc ảnh)">${ic('check', 15)} Bảng đáp án</button><button class="btn" id="uTex" style="align-self:flex-end" title="Tải nội dung ô soạn thảo thành file LaTeX (.tex / .zip kèm hình) – không tốn lượt AI">${ic('download', 15)} Tải LaTeX</button></div>
     <div class="editor" style="margin-top:0"><div><div class="tb"></div><textarea id="uTx" class="inp mono" style="min-height:300px" placeholder="Chọn file Word/PDF ở trên hoặc dán đề theo định dạng: Câu 1. [TN] …"></textarea><div class="row" style="margin-top:8px"><button class="btn sm" id="uAuto">${ic('wand', 15)} Tự nhận công thức</button><button class="btn sm" id="uAI">${ic('sparkles', 15)} AI chuẩn hoá & bổ sung lời giải</button><span class="sp"></span><span class="small muted" id="uCnt"></span></div></div><div class="pv" id="uPv"></div></div>
     <div class="fld" style="margin-top:10px"><label>Giao cho lớp (có thể để trống – lưu vào thư viện, giao sau)</label><div class="chips" id="uC">${classes.map(c => `<label class="chipb"><input type="checkbox" value="${c.id}"> ${esc(c.name)}</label>`).join('') || '<span class="small muted">Chưa có lớp</span>'}${ME.role === 'admin' ? `<label class="chipb"><input type="checkbox" id="uPub"> Mọi học sinh khối ${g}</label>` : ''}</div></div>
     <div class="row small"><label>Số lần làm <select id="uA" class="inp" style="display:inline-block;width:auto;padding:4px 8px"><option value="0">Không giới hạn</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label><label><input type="checkbox" id="uSx" checked> Hiện đáp án & lời giải sau khi nộp</label><label><input type="checkbox" id="uSo" checked> Xáo phương án</label><label><input type="checkbox" id="uBk" checked> Đưa câu hỏi vào ngân hàng chung</label></div>
@@ -4318,6 +4392,9 @@ async function mxUploadExam(g, cat, prov, done, fmt0, mon0) {
   m.querySelector('#uTex').onclick = e => busy(e.currentTarget, async () => { if (!ta.value.trim()) throw new Error('Ô soạn thảo đang trống'); await texDownload(ta.value, m.querySelector('#uTi').value || 'Tai_lieu'); });
   const uDo = mode => (t, nm) => { ocrToEditor(ta, t, mode, m.querySelector('#uSave'), 'Lưu đề'); if (!m.querySelector('#uTi').value) m.querySelector('#uTi').value = nm; up(); };
   m.querySelector('#uOcr')?.addEventListener('click', () => ocrModal({ kind: 'exam', files: [LASTF], extra: imgIdsIn(ta.value), name: m.querySelector('#uTi').value, onUse: uDo('add'), onReplace: ta.value.trim() ? uDo('replace') : null }));
+  m.querySelector('#uImgs').onclick = () => multiImgModal({ title: 'Đưa nhiều ảnh vào đề', kind: 'exam',
+    onInsert: (ids, mode, qt) => { ta.focus(); if (mode === 'questions') { ta.selectionStart = ta.selectionEnd = ta.value.length; } insertText(ta, imgsToText(ids, mode, qt, nextQNo(ta.value))); up(); toast(mode === 'questions' ? `Đã tạo ${ids.length} câu từ ảnh – bấm “Bảng đáp án” để gán đáp án đúng` : `Đã chèn ${ids.length} ảnh`, 'ok'); },
+    onOcr: ids => ocrModal({ kind: 'exam', sources: ids, extra: imgIdsIn(ta.value), name: m.querySelector('#uTi').value, onUse: uDo('add'), onReplace: ta.value.trim() ? uDo('replace') : null }) });
   m.querySelector('#uAI').onclick = e => busy(e.currentTarget, async () => { ta.value = await aiConvert(ta.value, true); up(); });
   let LASTF = null, KEYF = [];
   m.querySelector('#uF').onchange = async e => {
@@ -4387,7 +4464,7 @@ async function olEditModal(base, done) {
   const classes = await myClasses(); const d = { body: '', pages: [], classes: [], ...clone(base) }; const isNew = !d.id;
   const m = modal(`<h3>${ic('book', 20)} ${isNew ? 'Đưa đề cương' : 'Sửa đề cương'} · ${esc(MXCAT_NAME[d.cat])} – Toán ${d.grade}${d.province ? ' – ' + esc(d.province) : ''}</h3>
     <div class="row"><div class="fld" style="flex:2;min-width:240px"><label>Tên đề cương</label><input id="oTi" class="inp" value="${esc(d.title || '')}" placeholder="VD: Đề cương ôn tập ${esc(MXCAT_NAME[d.cat].toLowerCase())} – Toán ${d.grade}"></div>
-    <div class="fld"><label>File đề cương (Word .docx hoặc PDF)</label><input type="file" id="oF" class="inp" accept=".docx,.pdf,.txt"></div>${ocrCan() ? `<button class="btn acc" id="oOcr" style="align-self:flex-end">${ic('image', 15)} OCR PDF / ảnh</button>` : ''}<button class="btn" id="oTex" style="align-self:flex-end" title="Tải nội dung ô soạn thảo thành file LaTeX (.tex / .zip kèm hình) – không tốn lượt AI">${ic('download', 15)} Tải LaTeX</button></div>
+    <div class="fld"><label>File đề cương (Word .docx hoặc PDF)</label><input type="file" id="oF" class="inp" accept=".docx,.pdf,.txt"></div><button class="btn" id="oImgs" style="align-self:flex-end" title="Đưa nhiều ảnh cùng lúc: làm trang đề cương, chèn vào nội dung hoặc OCR">${ic('image', 15)} Nhiều ảnh</button>${ocrCan() ? `<button class="btn acc" id="oOcr" style="align-self:flex-end">${ic('image', 15)} OCR PDF / ảnh</button>` : ''}<button class="btn" id="oTex" style="align-self:flex-end" title="Tải nội dung ô soạn thảo thành file LaTeX (.tex / .zip kèm hình) – không tốn lượt AI">${ic('download', 15)} Tải LaTeX</button></div>
     <div class="row small" id="oPdfOpt" style="margin-top:-4px"><span class="muted">Nếu chọn file PDF:</span><label><input type="radio" name="oPm" value="img" checked> Giữ nguyên trình bày (ảnh từng trang)</label><label><input type="radio" name="oPm" value="txt"> Trích chữ để sửa được</label></div>
     <div id="oPages" class="small" style="${d.pages.length ? '' : 'display:none'}"></div>
     <div class="editor" style="margin-top:6px"><div><div class="tb"></div><textarea id="oTx" class="inp mono" style="min-height:300px" placeholder="Nội dung đề cương: lí thuyết, dạng bài, bài tập… Công thức viết trong $...$. Câu hỏi viết theo dạng “Câu 1. … A. … Đáp án: …” thì học sinh làm được trắc nghiệm trực tuyến.">${esc(d.body || '')}</textarea><div class="row" style="margin-top:8px"><button class="btn sm" id="oAuto">${ic('wand', 15)} Tự nhận công thức</button><button class="btn sm" id="oAI">${ic('sparkles', 15)} AI chuẩn hoá</button><span class="sp"></span><span class="small muted" id="oCnt"></span></div></div><div class="pv" id="oPv"></div></div>
@@ -4395,7 +4472,11 @@ async function olEditModal(base, done) {
     <div class="fld" style="margin-top:6px"><label>Lớp được giao (đánh dấu “đề cương của lớp”)</label><div class="chips" id="oC">${classes.map(c => `<label class="chipb"><input type="checkbox" value="${c.id}" ${(d.classes || []).includes(c.id) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('') || '<span class="small muted">Chưa có lớp</span>'}${ME.role === 'admin' ? `<label class="chipb"><input type="checkbox" id="oPub" ${d.pub ? 'checked' : ''}> Mọi học sinh khối ${d.grade}</label>` : ''}</div></div>
     <div class="mact"><button class="btn" data-close>Huỷ</button><button class="btn pri" id="oSave">${ic('check', 16)} Lưu đề cương</button></div>`, { wide: true, sticky: true });
   const ta = m.querySelector('#oTx'); let NAME = '';
-  const showPages = () => { const b = m.querySelector('#oPages'); b.style.display = d.pages.length ? '' : 'none'; b.innerHTML = d.pages.length ? `<div class="row" style="gap:6px;margin:6px 0"><span class="pill pri">${d.pages.length} trang PDF (giữ nguyên trình bày)</span><button class="btn sm ghost danger" id="oPx">${ic('x', 14)} Bỏ các trang này</button></div><div class="olthumbs">${d.pages.map(id => `<img data-img="${id}" alt="">`).join('')}</div>` : ''; const x = b.querySelector('#oPx'); if (x) x.onclick = () => { d.pages = []; showPages(); }; };
+  const showPages = () => { const b = m.querySelector('#oPages'); b.style.display = d.pages.length ? '' : 'none'; b.innerHTML = d.pages.length ? `<div class="row" style="gap:6px;margin:6px 0"><span class="pill pri">${d.pages.length} trang ảnh / PDF (giữ nguyên trình bày)</span><button class="btn sm ghost" id="oPe">${ic('edit', 14)} Sắp xếp / thêm / bỏ trang</button><button class="btn sm ghost danger" id="oPx">${ic('x', 14)} Bỏ các trang này</button></div><div class="olthumbs">${d.pages.map(id => `<img data-img="${id}" alt="">`).join('')}</div>` : ''; const x = b.querySelector('#oPx'); if (x) x.onclick = () => { d.pages = []; showPages(); }; const pe = b.querySelector('#oPe'); if (pe) pe.onclick = () => imgsOpen(d.pages, true); };
+  const imgsOpen = (ids0, pagesOnly) => multiImgModal({ title: pagesOnly ? 'Sắp xếp / thêm / bỏ trang đề cương' : 'Đưa nhiều ảnh vào đề cương', kind: 'outline', ids: ids0 || [],
+    onPages: ids => { d.pages = pagesOnly ? ids : [...d.pages, ...ids]; showPages(); toast(`Đề cương có ${d.pages.length} trang ảnh`, 'ok'); },
+    onInsert: ids => { if (pagesOnly) d.pages = []; showPages(); ta.focus(); insertText(ta, imgsToText(ids, 'insert')); up(); toast(`Đã chèn ${ids.length} ảnh vào nội dung`, 'ok'); },
+    onOcr: ids => { if (pagesOnly) { d.pages = ids; showPages(); } ocrModal({ kind: 'outline', sources: ids, extra: imgIdsIn(ta.value), name: m.querySelector('#oTi').value, onUse: oDo('add'), onReplace: ta.value.trim() || d.pages.length ? oDo('replace') : null, replaceLabel: 'Thay thế đề cương' }); } });
   const up = () => { const qs = olQs({ body: ta.value }); m.querySelector('#oCnt').textContent = qs.length ? `${qs.length} câu luyện tập trực tuyến được` : ''; m.querySelector('#oPv').innerHTML = `<div class="oldoc">${richDoc(olShow(ta.value || '', true))}</div>`; };
   attachEditor(ta, up); up(); showPages();
   m.querySelector('#oAuto').onclick = () => { ta.value = autoLatex(ta.value); up(); };
@@ -4403,6 +4484,7 @@ async function olEditModal(base, done) {
   const oDo = mode => async (t, nm) => {
     if (mode === 'replace' && d.pages.length && await ask(`Bỏ luôn <b>${d.pages.length} trang PDF dạng ảnh</b> của đề cương? Đề cương sẽ chỉ còn phần chữ đã OCR (sửa được, gọn nhẹ).`, 'Bỏ ảnh trang')) { d.pages = []; showPages(); }
     ocrToEditor(ta, t, mode, m.querySelector('#oSave'), 'Lưu đề cương'); const ti = m.querySelector('#oTi'); if (!ti.value) ti.value = nm; NAME = NAME || nm; up(); };
+  m.querySelector('#oImgs').onclick = () => imgsOpen([], false);
   m.querySelector('#oOcr')?.addEventListener('click', () => ocrModal({ kind: 'outline', files: d.pages.length ? [] : [LASTF], sources: d.pages, extra: imgIdsIn(ta.value), name: m.querySelector('#oTi').value, onUse: oDo('add'), onReplace: ta.value.trim() || d.pages.length ? oDo('replace') : null, replaceLabel: 'Thay thế đề cương' }));
   m.querySelector('#oAI').onclick = e => busy(e.currentTarget, async () => { ta.value = cleanAI(await callAI(`Chuẩn hoá đề cương ôn tập môn Toán dưới đây: giữ nguyên nội dung và bố cục (tiêu đề, lí thuyết, dạng bài, bài tập), chuyển MỌI công thức sang LaTeX trong $...$, sửa lỗi chính tả do chuyển đổi. Các câu trắc nghiệm giữ dạng "Câu n." với "A. …" và dòng "Đáp án: X" nếu có. Chỉ trả về nội dung.\n\n` + ta.value)); up(); });
   let LASTF = null;
