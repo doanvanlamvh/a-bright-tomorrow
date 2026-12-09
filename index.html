@@ -406,6 +406,9 @@ tr.duprow td{background:#fffbeb}
 .pres .pov{position:absolute;inset:0;background:rgba(15,23,42,.96);z-index:6;display:flex;flex-direction:column;color:#fff}.pres .pov-h{display:flex;align-items:center;padding:10px 16px}.pres .pov-g{flex:1;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;padding:12px 16px}
 .pres .pov-c{position:relative;height:150px;overflow:hidden;background:var(--pbg);color:var(--pfg);border-radius:10px;cursor:pointer;border:3px solid transparent}.pres .pov-c.on{border-color:#f59e0b}.pres .pov-b{transform:scale(.32);transform-origin:0 0;width:312%;padding:20px;font-size:30px;pointer-events:none}.pres .pov-n{position:absolute;right:6px;bottom:4px;background:#2563eb;color:#fff;border-radius:6px;padding:0 6px;font-weight:700;z-index:1}
 @media (max-width:700px){.pres .popts.c4{grid-template-columns:repeat(2,1fr)}.pres .pbar{font-size:12px}.pres .pbar label{display:none}}
+.fc{display:block;text-align:center}.fr{display:block;text-align:right}mark.fhl{background:#fde68a;color:inherit;padding:0 2px;border-radius:3px}
+.tb .tbf{display:inline-flex;gap:2px;margin-right:6px;padding-right:6px;border-right:1px solid var(--line)}.tb .tbf button{min-width:28px;font-size:14px}
+.opts.c4 .opt span{white-space:normal}
 .mbg{position:fixed;inset:0;background:rgba(11,21,64,.45);backdrop-filter:blur(3px);display:grid;place-items:center;z-index:300;padding:20px;animation:fi .15s}
 .modal{background:#fff;border-radius:18px;max-width:640px;width:100%;max-height:92vh;overflow:auto;padding:24px;box-shadow:0 30px 80px -20px rgba(0,0,0,.4)}
 .modal.wide{max-width:980px}
@@ -506,7 +509,7 @@ function splitOpts(line) {
 const isUpperLine = t => { const L = t.replace(/\$[^$]*\$/g, '').replace(/[^A-Za-zÀ-ỹĐđ]/g, ''); if (L.length < 4) return false; const up = [...L].filter(c => c === c.toUpperCase() && c !== c.toLowerCase()).length; return up / L.length > .7; };
 const QLAB = /^(\*?)((?:Câu|Bài|Bài tập|Ví dụ|Câu hỏi|Bài toán|Example|Problem)\s*\d+[a-z]?(?:\s*\([^)]{0,30}\))?\s*[.:)]?)(\s|$)/i;
 function richDoc(text, o = {}) {
-  const lines = String(text || '').replace(/\r/g, '').split('\n'); const out = []; let opts = [];
+  const lines = bbNorm(String(text || '')).replace(/\r/g, '').split('\n'); const out = []; let opts = [];
   const flushOpts = () => {
     if (!opts.length) return; const seen = new Set(); const items = opts.filter(x => { const k = x.L; if (seen.has(k)) return true; seen.add(k); return true; });
     items.sort((a, b) => a.L.localeCompare(b.L)); const mx = Math.max(...items.map(x => richLen(x.t)));
@@ -656,8 +659,21 @@ function textHtml(s) {
   return h.replace(/\n/g, '<br>');
 }
 function findClose(s, from) { for (let j = from; j < s.length; j++) { if (s[j] === '\\') { j++; continue; } if (s[j] === '$') return j; } return -1; }
+// ---- Định dạng chữ: [b]đậm[/b] [i]nghiêng[/i] [u]gạch chân[/u] [hl]tô nền[/hl] [color=red]màu[/color] [center]giữa[/center] [right]phải[/right]
+const BB_RX = /\[(\/?)(b|i|u|hl|center|right|color)(?:=(#[0-9a-fA-F]{3,6}|[a-zA-Z]{3,12}))?\]/g;
+const BB_COL = { red: '#dc2626', blue: '#1d4ed8', green: '#15803d', orange: '#ea580c', purple: '#7c3aed', black: '#111827', gray: '#64748b' };
+const BB_OPEN = { b: '<b>', i: '<i>', u: '<u>', hl: '<mark class="fhl">', center: '<span class="fc">', right: '<span class="fr">' }, BB_CLOSE = { b: '</b>', i: '</i>', u: '</u>', hl: '</mark>', center: '</span>', right: '</span>', color: '</span>' };
+const bbStrip = t => String(t ?? '').replace(BB_RX, '');
+// bỏ thẻ định dạng bọc nhãn "Câu 1." / "A." / "a)" để nhận dạng câu hỏi không bị ảnh hưởng
+const BB_LEAD = /^(\s*)((?:\[\/?(?:b|i|u|hl|center|right|color(?:=[^\]]*)?)\])+)(?=\s*\*?\s*(?:C[âa]u|B[àa]i|[A-H][.)]|[a-h]\)))/i;
+const bbNorm = t => String(t ?? '').split('\n').map(l => { if (!BB_LEAD.test(l)) return l; l = l.replace(BB_LEAD, '$1'); return l.replace(/^(\s*\*?\s*(?:(?:C[âa]u|B[àa]i)\s*\d+[a-z]?\s*[.:)]?|[A-H][.)]|[a-h]\)))\s*((?:\[\/(?:b|i|u|hl|color)\])+)/i, '$1 '); }).join('\n');
+function bbApply(html) {
+  return html.replace(/(\d+)/g, (m, k) => BBT[+k] || '');
+}
+let BBT = [];
 function renderMath(text) {
   if (text == null || text === '') return '';
+  if (/\[\/?(?:b|i|u|hl|center|right|color)[\]=]/.test(text)) { const tags = []; const t2 = String(text).replace(BB_RX, (m, cl, tg, val) => { let h; if (cl) h = BB_CLOSE[tg]; else if (tg === 'color') { const c = BB_COL[String(val || 'red').toLowerCase()] || (/^#[0-9a-f]{3,6}$/i.test(val || '') ? val : '#dc2626'); h = `<span style="color:${c}">`; } else h = BB_OPEN[tg]; tags.push(h); return '' + (tags.length - 1) + ''; }); const saved = BBT; BBT = tags; const r = bbApply(renderMath(t2)); BBT = saved; return r; }
   let s = String(text).replace(/\\\[([\s\S]*?)\\\]/g, (m, a) => '$$' + a + '$$').replace(/\\\(([\s\S]*?)\\\)/g, (m, a) => '$' + a + '$');
   const out = []; let buf = '', i = 0;
   while (i < s.length) {
@@ -672,6 +688,22 @@ function renderMath(text) {
   out.push(textHtml(buf));
   return out.join('');
 }
+// ---- Tự xếp phương án A B C D: 4 cột nếu mỗi phương án nằm gọn 1 dòng, không thì 2 cột, không thì 1 cột ----
+function fitOptGrids(root = document) {
+  root.querySelectorAll('.opts, .ropts').forEach(g => {
+    if (g.closest('.pres') || !g.offsetWidth) return;
+    const items = [...g.children]; if (items.length < 2) return;
+    const base = g.className.replace(/\bc\d\b/g, '').trim(); const tries = items.length === 5 ? ['c5', 'c2', 'c1'] : items.length >= 3 ? ['c4', 'c2', 'c1'] : ['c2', 'c1'];
+    if (g.querySelector('img.qimg')) tries.shift();
+    const fits = () => items.every(it => { const sp = it.matches('.opt') ? it.querySelector(':scope > span') : it; if (!sp) return true; const o1 = sp.style.whiteSpace, o2 = it.style.whiteSpace; sp.style.whiteSpace = it.style.whiteSpace = 'nowrap'; const ok = it.scrollWidth <= it.clientWidth + 1 && (sp === it || sp.scrollWidth <= sp.clientWidth + 1); sp.style.whiteSpace = o1; it.style.whiteSpace = o2; return ok; });
+    for (const c of tries) { g.className = base + ' ' + c; if (fits()) return; }
+  });
+}
+let _fitT = 0; const fitSoon = () => { cancelAnimationFrame(_fitT); _fitT = requestAnimationFrame(() => fitOptGrids()); };
+new MutationObserver(ms => { if (ms.some(m => [...m.addedNodes].some(n => n.nodeType === 1 && (n.matches?.('.opts,.ropts') || n.querySelector?.('.opts,.ropts'))))) fitSoon(); }).observe(document.documentElement, { childList: true, subtree: true });
+window.addEventListener('resize', debounce(() => fitOptGrids(), 150));
+document.addEventListener('load', e => { if (e.target.tagName === 'IMG' && e.target.closest('.opts,.ropts')) fitSoon(); }, true);
+document.fonts?.ready?.then(() => fitSoon());
 // Ảnh lưu trong kho "images", nạp khi hiển thị
 const IMG_CACHE = {};
 const PIX = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -827,7 +859,7 @@ function buildQ(c, section) {
   return q;
 }
 function parseQuestions(text) {
-  const SK = splitKeySection(texGlue(String(text || '')).replace(/\r/g, '')); // bảng đáp án ở cuối đề (nếu có)
+  const SK = splitKeySection(bbNorm(texGlue(String(text || '')).replace(/\r/g, ''))); // bảng đáp án ở cuối đề (nếu có)
   const lines = SK.body.split('\n');
   const qs = []; let cur = null, section = null;
   const flush = () => { if (cur) qs.push(buildQ(cur, section)); cur = null; };
@@ -3238,6 +3270,21 @@ function insertTex(ta, snip) {
   const pos = st + s.indexOf('¦'); s = s.replace('¦', '');
   ta.value = before + s + v.slice(en); ta.focus(); ta.setSelectionRange(pos, pos); ta.dispatchEvent(new Event('input'));
 }
+// Nút định dạng: bọc đoạn đang chọn bằng thẻ; căn giữa / phải bọc cả dòng
+const FMT_BTNS = [['b', '<b>B</b>', 'In đậm (Ctrl+B)'], ['i', '<i style="font-family:serif">I</i>', 'In nghiêng (Ctrl+I)'], ['u', '<u>U</u>', 'Gạch chân (Ctrl+U)'], ['color=red', '<b style="color:#dc2626">A</b>', 'Chữ đỏ'], ['color=blue', '<b style="color:#1d4ed8">A</b>', 'Chữ xanh'], ['hl', '<span style="background:#fde68a;padding:0 3px">ab</span>', 'Tô nền vàng'], ['center', '≡', 'Căn giữa dòng (Ctrl+E)'], ['right', '⫶≡', 'Căn phải dòng'], ['clear', '<s>T</s>', 'Bỏ định dạng đoạn đang chọn']];
+function fmtWrap(ta, k) {
+  let a = ta.selectionStart, z = ta.selectionEnd; const v = ta.value;
+  if (k === 'clear') { const sel = v.slice(a, z); const ns = bbStrip(sel); ta.value = v.slice(0, a) + ns + v.slice(z); ta.focus(); ta.setSelectionRange(a, a + ns.length); ta.dispatchEvent(new Event('input')); return; }
+  const tg = k.split('=')[0];
+  if (tg === 'center' || tg === 'right') { a = v.lastIndexOf('\n', a - 1) + 1; const e2 = v.indexOf('\n', Math.max(z - (z > a && v[z - 1] === '\n' ? 1 : 0), a)); z = e2 < 0 ? v.length : e2; }
+  const sel = v.slice(a, z);
+  // đã có thẻ này bao quanh → bỏ thẻ (bấm lần nữa để tắt)
+  const op = '[' + k + ']', cl = '[/' + tg + ']';
+  if (sel.startsWith(op) && sel.endsWith(cl)) { const ns = sel.slice(op.length, sel.length - cl.length); ta.value = v.slice(0, a) + ns + v.slice(z); ta.setSelectionRange(a, a + ns.length); }
+  else if (tg === 'center' || tg === 'right') { const ns = sel.split('\n').map(l => l.trim() ? op + l.replace(/^\[(center|right)\]|\[\/(center|right)\]$/g, '') + cl : l).join('\n'); ta.value = v.slice(0, a) + ns + v.slice(z); ta.setSelectionRange(a, a + ns.length); }
+  else { ta.value = v.slice(0, a) + op + sel + cl + v.slice(z); if (sel) ta.setSelectionRange(a, a + op.length + sel.length + cl.length); else ta.setSelectionRange(a + op.length, a + op.length); }
+  ta.focus(); ta.dispatchEvent(new Event('input'));
+}
 function insertText(ta, s) { const st = ta.selectionStart, v = ta.value; ta.value = v.slice(0, st) + s + v.slice(ta.selectionEnd); ta.focus(); ta.setSelectionRange(st + s.length, st + s.length); ta.dispatchEvent(new Event('input')); }
 function helpFormat() {
   modal(`<div class="help"><h3>${ic('help', 20)} Định dạng soạn đề</h3>
@@ -3277,10 +3324,12 @@ const TEMPLATES = {
 function attachEditor(ta, onChange) {
   const tb = ta.previousElementSibling;
   tb.innerHTML = TOOLBAR.map(([l, s], i) => `<button type="button" data-tb="${i}" title="${esc(s.replace('¦', ''))}">${katexHtml(l, false)}</button>`).join('') + `<button type="button" data-img title="Chèn ảnh / hình vẽ">${ic('image', 16)}</button><input type="file" accept="image/*" class="hide" data-imgf>`;
-  tb.onclick = e => { const b = e.target.closest('[data-tb]'); if (b) insertTex(ta, TOOLBAR[+b.dataset.tb][1]); if (e.target.closest('[data-img]')) tb.querySelector('[data-imgf]').click(); };
+  tb.insertAdjacentHTML('afterbegin', `<span class="tbf">${FMT_BTNS.map(([k, l, t]) => `<button type="button" data-fm="${k}" title="${t}">${l}</button>`).join('')}</span>`);
+  tb.onclick = e => { const f = e.target.closest('[data-fm]'); if (f) return fmtWrap(ta, f.dataset.fm); const b = e.target.closest('[data-tb]'); if (b) insertTex(ta, TOOLBAR[+b.dataset.tb][1]); if (e.target.closest('[data-img]')) tb.querySelector('[data-imgf]').click(); };
   tb.querySelector('[data-imgf]').onchange = async e => { const f = e.target.files[0]; if (!f) return; const id = await fileToImageId(f); insertText(ta, `\n![hình](img:${id})\n`); e.target.value = ''; };
   ta.addEventListener('paste', async e => { const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/')); if (!it) return; e.preventDefault(); const id = await fileToImageId(it.getAsFile()); insertText(ta, `\n![hình](img:${id})\n`); toast('Đã chèn ảnh', 'ok'); });
-  ta.addEventListener('keydown', e => { if (e.key === 'Tab') { e.preventDefault(); insertText(ta, '  '); } });
+  ta.addEventListener('keydown', e => { if (e.key === 'Tab') { e.preventDefault(); insertText(ta, '  '); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) { const k = { b: 'b', i: 'i', u: 'u', e: 'center' }[e.key.toLowerCase()]; if (k && !e.shiftKey) { e.preventDefault(); fmtWrap(ta, k); } } });
   ta.addEventListener('input', debounce(onChange, 300));
   // Bấm vào hình ở khung xem trước → sửa hình: cắt lại, xoay, dán / chọn hình mới, xoá
   const ed = ta.closest('.editor');
@@ -7001,7 +7050,7 @@ async function sha16(s) { const b = await crypto.subtle.digest('SHA-256', new Te
 // ---- Tải LaTeX (.tex / .zip kèm hình) – chuyển ngay trên máy, không dùng API ----
 async function texDownload(text, name) {
   await loadScript(JSZIP_URL);
-  const images = []; let t = texGlue(String(text || '')).replace(/^\s*\*(?=[A-Da-d][.)])/gm, '').replace(/(\s)\*(?=[A-D][.)])/g, '$1');
+  const images = []; let t = texGlue(bbStrip(text || '')).replace(/^\s*\*(?=[A-Da-d][.)])/gm, '').replace(/(\s)\*(?=[A-D][.)])/g, '$1');
   const srcs = []; t = t.replace(/!\[([^\]]*)\]\((img:[^)\s]+|data:image\/[^)\s]+)\)/g, (m, alt, src) => { srcs.push(src); return '\n[IMAGE: 1, 1, 999, 999]\n'; });
   const datas = []; for (const s of srcs) datas.push(s.startsWith('img:') ? await imgDataURL(s.slice(4)) : s);
   let k = 0;
@@ -7069,7 +7118,7 @@ async function ocrPage(pg, opt) {
 // ---- Xuất Word công thức MathType / Equation từ nội dung (LaTeX + ảnh) ----
 async function ocrWord(text, fmt, name) {
   await loadScript(JSZIP_URL);
-  const imgs = []; let t = String(text || '').replace(/^\s*\*(?=[A-Da-d][.)])/gm, '').replace(/(\s)\*(?=[A-D][.)])/g, '$1');
+  const imgs = []; let t = bbStrip(text || '').replace(/^\s*\*(?=[A-Da-d][.)])/gm, '').replace(/(\s)\*(?=[A-D][.)])/g, '$1');
   t = t.replace(/!\[[^\]]*\]\((img:[^)\s]+|data:image\/[^)\s]+)\)/g, (m, src) => { imgs.push(src); return '\n[IMAGE: 1, 1, 999, 999]\n'; });
   const data = [];
   for (const s of imgs) {
