@@ -3468,8 +3468,10 @@ async function openExam(ex, opt = {}) {
     const stop = () => { stream && stream.getTracks().forEach(t => t.stop()); stream = null; };
     const start = async () => { stop(); msg.textContent = 'Đang mở máy ảnh…';
       if (!navigator.mediaDevices?.getUserMedia) { msg.innerHTML = 'Trình duyệt này không mở được máy ảnh trong trang. Dùng nút <b>Ảnh có sẵn</b> (sẽ ghi vào nhật kí) hoặc mở bài bằng Chrome / Safari.'; m.querySelector('[data-cshot]').disabled = true; return; }
-      try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); v.srcObject = stream; await v.play().catch(() => { }); msg.textContent = ''; m.querySelector('[data-cshot]').disabled = false; }
-      catch (er) { msg.innerHTML = 'Chưa mở được máy ảnh' + (er && er.name === 'NotAllowedError' ? ' – em hãy <b>cho phép dùng máy ảnh</b> (biểu tượng ổ khoá / máy ảnh trên thanh địa chỉ) rồi bấm đổi camera để thử lại' : '') + '. Có thể dùng nút <b>Ảnh có sẵn</b>.'; m.querySelector('[data-cshot]').disabled = true; } };
+      // hộp xin quyền máy ảnh của trình duyệt làm trang mất focus → KHÔNG tính rời trang trong lúc chờ (tối đa 2 phút)
+      window.__exPick = Date.now(); window.__camWait = 1; const endGrace = () => { window.__camWait = 0; setTimeout(() => { if (!pick.__open) window.__exPick = 0; }, 1500); };
+      try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); endGrace(); v.srcObject = stream; await v.play().catch(() => { }); msg.textContent = ''; m.querySelector('[data-cshot]').disabled = false; }
+      catch (er) { endGrace(); msg.innerHTML = 'Chưa mở được máy ảnh' + (er && er.name === 'NotAllowedError' ? ' – em hãy <b>cho phép dùng máy ảnh</b> (biểu tượng ổ khoá / máy ảnh trên thanh địa chỉ) rồi bấm đổi camera để thử lại' : '') + '. Có thể dùng nút <b>Ảnh có sẵn</b>.'; m.querySelector('[data-cshot]').disabled = true; } };
     const draw = () => { m.querySelector('.cam-l').innerHTML = shots.map((x, i) => `<span class="esph-i"><img ${x.id ? `data-img="${x.id}"` : `src="${x.d}"`} alt=""><b class="cam-no">${i + 1}</b><button type="button" class="esph-x" data-cdel="${i}">✕</button></span>`).join('') || '<span class="small muted">Chưa có ảnh – bấm nút tròn để chụp từng trang giấy.</span>'; m.querySelector('.cam-n').textContent = `${shots.length} ảnh`; m.querySelector('[data-csend]').disabled = !shots.length || busyUp; };
     const close = () => { stop(); m.remove(); };
     m.querySelector('[data-cx]').onclick = async () => { if (shots.some(x => !x.id) && !await ask('Đóng máy ảnh? Các ảnh vừa chụp <b>chưa nộp</b> sẽ bị bỏ.', 'Đóng')) return; close(); };
@@ -3478,8 +3480,8 @@ async function openExam(ex, opt = {}) {
     m.querySelector('.cam-l').onclick = e => { const x = e.target.closest('[data-cdel]'); if (x) { shots.splice(+x.dataset.cdel, 1); draw(); } };
     // Ảnh có sẵn: mở thư viện của máy → tạm không tính rời trang tối đa 2 phút, có ghi nhật kí
     const pick = m.querySelector('[data-cpick]');
-    pick.addEventListener('click', () => { window.__exPick = Date.now(); logEv('pick', { q: draft.order.indexOf(qid) + 1 }); save(); });
-    pick.onchange = async () => { const fs = [...pick.files]; pick.value = ''; setTimeout(() => { window.__exPick = 0; }, 1200); logEv('pickend', { d: Math.round((Date.now() - (window.__exPick || Date.now())) / 1000) }); for (const f of fs) { try { shots.push({ d: await shrinkPhoto(f) }); } catch (er) { toast(er.message, 'bad'); } } draw(); };
+    pick.addEventListener('click', () => { window.__exPick = Date.now(); pick.__open = 1; logEv('pick', { q: draft.order.indexOf(qid) + 1 }); save(); });
+    pick.onchange = async () => { pick.__open = 0; const fs = [...pick.files]; pick.value = ''; setTimeout(() => { window.__exPick = 0; }, 1200); logEv('pickend', { d: Math.round((Date.now() - (window.__exPick || Date.now())) / 1000) }); for (const f of fs) { try { shots.push({ d: await shrinkPhoto(f) }); } catch (er) { toast(er.message, 'bad'); } } draw(); };
     m.querySelector('[data-csend]').onclick = async () => {
       if (!shots.length || busyUp) return; if (!await ask(`Nộp <b>${shots.length} ảnh</b> cho bài này? Sau khi nộp <b>không sửa / thay ảnh</b> được nữa.`, 'Nộp bài này')) return;
       busyUp = true; draw(); const btn = m.querySelector('[data-csend]'); const ids = [];
@@ -3489,7 +3491,7 @@ async function openExam(ex, opt = {}) {
     };
     draw(); start();
   };
-  window.addEventListener('focus', () => setTimeout(() => { window.__exPick = 0; }, 2500));
+  window.addEventListener('focus', () => setTimeout(() => { if (!document.querySelector('.camwrap') || !window.__camWait) window.__exPick = 0; }, 2500));
   layer.querySelector('[data-x]').onclick = async () => { if (preview || await ask(`Thoát khỏi phòng thi? Bài làm được lưu tạm và <b>thời gian vẫn tiếp tục tính</b>.${real && S.maxLeave ? ' <b>Vào lại bài được tính là một lần rời trang.</b>' : ''}`, 'Thoát')) { if (real) { done = true; draft.hb = 0; lsSet(dkey, draft); Store.put('starts', { id: stId, examId: ex.id, userId: ME.id, userName: ME.name, classId: ME.classId || '', ...draft }).catch(() => { }); } close(); } };
   // ================= GIÁM SÁT KHI LÀM BÀI =================
   const endHere = why => { // phiên này bị đóng vì bài đã được mở / nộp ở nơi khác
